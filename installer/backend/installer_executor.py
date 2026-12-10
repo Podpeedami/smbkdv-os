@@ -79,8 +79,10 @@ def execute_install_request(
         def inventory_run(*args: str) -> str:
             return subprocess.check_output(args, text=True, stderr=subprocess.PIPE)
 
-    def verify() -> DiskIdentity:
-        return validate_target(expected, run=inventory_run)
+    def verify(*, allowed_mountpoints: set[str] | None = None) -> DiskIdentity:
+        return validate_target(
+            expected, run=inventory_run, allowed_mountpoints=allowed_mountpoints
+        )
 
     def emit(stage: str, message: str) -> None:
         if progress is not None:

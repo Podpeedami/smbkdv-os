@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""SMBKDV OS graphical installer disk-selection frontend.
+"""SMBKDV OS graphical installer frontend.
 
-This milestone is intentionally non-destructive: it inventories disks,
-blocks unsafe targets, and presents a review screen for the selected system
-disk. Partitioning and installation are not invoked by this frontend yet.
+The GTK frontend inventories disks, gathers target configuration, requests
+root-side preflight, and streams a typed installation request to the
+separate privileged executor after exact-path confirmation.
 """
 
 from __future__ import annotations
@@ -279,8 +279,8 @@ class InstallerWindow(Gtk.Window):
 
         status = Gtk.Label(
             label=(
-                "Installation is not available in this development build.\n"
-                "No partitions will be created and no disk data will be changed."
+                "The selected system disk will be erased during installation.\n"
+                "All other disks and the Live installer medium are excluded."
             )
         )
         status.set_xalign(0)

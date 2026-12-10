@@ -110,6 +110,22 @@ class DiskOperationsTests(unittest.TestCase):
         commands = [entry[0][0] for entry in calls]
         self.assertEqual(commands, ["sfdisk"])
 
+
+    def test_rejects_too_small_system_disk_before_commands(self):
+        calls = []
+        small = DiskIdentity(
+            path="/dev/sdb", size_bytes=8 * 1024**3,
+            model=self.identity.model, serial=self.identity.serial,
+            wwn="", major_minor=self.identity.major_minor,
+        )
+        with self.assertRaisesRegex(InstallOperationError, "at least 16 GiB"):
+            partition_and_format(
+                small, boot_mode="uefi", confirmed=True,
+                confirmation_text="/dev/sdb", revalidate=lambda: small,
+                run=self.fake_run(calls), exists=lambda _path: True,
+            )
+        self.assertEqual(calls, [])
+
     def test_partition_nodes_must_appear(self):
         calls = []
         with self.assertRaisesRegex(InstallOperationError, "did not appear"):

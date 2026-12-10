@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """SMBKDV OS graphical installer disk-selection frontend.
 
-This first milestone is intentionally non-destructive: it inventories disks,
-blocks unsafe targets, and presents the explicit system-disk confirmation UI.
-Partitioning and installation are not invoked by this frontend yet.
+This milestone is intentionally non-destructive: it inventories disks,
+blocks unsafe targets, and presents a review screen for the selected system
+disk. Partitioning and installation are not invoked by this frontend yet.
 """
 
 from __future__ import annotations
@@ -141,20 +141,64 @@ class InstallerWindow(Gtk.Window):
         self.next_button.set_sensitive(bool(checkbox.get_active() and self.selected and self.selected.eligible))
 
     def on_continue(self, _button) -> None:
-        if not self.selected or not self.selected.eligible or not self.confirm.get_active():
+        disk = self.selected
+        if not disk or not disk.eligible or not self.confirm.get_active():
             return
-        dialog = Gtk.MessageDialog(
+
+        dialog = Gtk.Dialog(
+            title="Confirm installation",
             transient_for=self,
             flags=Gtk.DialogFlags.MODAL,
-            message_type=Gtk.MessageType.INFO,
-            buttons=Gtk.ButtonsType.OK,
-            text="Disk selection validated",
         )
-        dialog.format_secondary_text(
-            f"Selected system disk: {self.selected.path}\n"
-            f"Serial: {self.selected.serial or 'not reported'}\n\n"
-            "This development build does not partition or erase disks yet."
+        dialog.set_default_size(560, 360)
+        dialog.set_border_width(20)
+        dialog.add_button("Back", Gtk.ResponseType.CANCEL)
+        install_button = dialog.add_button("Install (not available yet)", Gtk.ResponseType.OK)
+        install_button.set_sensitive(False)
+
+        content = dialog.get_content_area()
+        layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.pack_start(layout, True, True, 0)
+
+        heading = Gtk.Label()
+        heading.set_markup("<span size='x-large' weight='bold'>Review selected system disk</span>")
+        heading.set_xalign(0)
+        layout.pack_start(heading, False, False, 0)
+
+        summary = Gtk.Label(
+            label=(
+                f"Device: {disk.path}\n"
+                f"Capacity: {format_size(disk.size_bytes)}\n"
+                f"Model: {disk.model or 'Unknown model'}\n"
+                f"Serial: {disk.serial or 'Not reported'}\n"
+                f"Transport: {disk.transport or 'Unknown'}"
+            )
         )
+        summary.set_xalign(0)
+        summary.set_selectable(True)
+        layout.pack_start(summary, False, False, 0)
+
+        warning = Gtk.Label()
+        warning.set_markup(
+            "<span foreground='#b45309' weight='bold'>"
+            "The selected disk is intended to be erased during installation. "
+            "Every other disk must remain untouched.</span>"
+        )
+        warning.set_xalign(0)
+        warning.set_line_wrap(True)
+        layout.pack_start(warning, False, False, 0)
+
+        status = Gtk.Label(
+            label=(
+                "Installation is not available in this development build.\n"
+                "No partitions will be created and no disk data will be changed."
+            )
+        )
+        status.set_xalign(0)
+        status.set_line_wrap(True)
+        layout.pack_start(status, False, False, 0)
+
+        dialog.show_all()
         dialog.run()
         dialog.destroy()
 

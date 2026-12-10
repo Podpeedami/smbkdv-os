@@ -14,7 +14,9 @@
 - [x] Define validated hostname, account, timezone, locale, keyboard, and boot-mode configuration.
 - [x] Generate explicit UEFI/GPT or BIOS/GPT partition plans without executing disk commands.
 - [x] Unit-test configuration validation and both boot-mode plans.
-- [ ] Add GTK configuration pages and a final destructive-operation review.
+- [x] Add a GTK configuration step for hostname, account, password, timezone, locale, keyboard, and detected boot mode.
+- [x] Validate settings and show the generated partition plan in the GUI without changing disks.
+- [ ] Add a final destructive-operation review and explicit install confirmation.
 - [ ] Add a visible progress log and structured error/recovery screen.
 
 ## Milestone 3 — privileged installation backend
@@ -29,7 +31,7 @@
 - [ ] Make installation stages idempotent where possible and record durable progress for recovery.
 - [ ] Keep all additional disks and the live installer medium excluded from the target plan.
 
-The current implementation only validates and describes an installation plan. It does not partition, format, mount, or write to any block device. A future executor must be separately reviewed and tested in disposable VMs before it is enabled in the ISO.
+The current implementation only validates settings and describes an installation plan. It does not partition, format, mount, or write to any block device. The GUI configuration step is preparatory; no installation executor is connected. A future executor must be separately reviewed and tested in disposable VMs before it is enabled in the ISO.
 
 ## Milestone 4 — host provisioning
 

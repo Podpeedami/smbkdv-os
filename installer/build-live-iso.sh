@@ -32,7 +32,9 @@ lb config \
   --archive-areas "main contrib non-free-firmware" \
   --mirror-bootstrap "http://deb.debian.org/debian" \
   --mirror-chroot "http://deb.debian.org/debian" \
+  --mirror-chroot-security "http://security.debian.org/debian-security" \
   --mirror-binary "http://deb.debian.org/debian" \
+  --mirror-binary-security "http://security.debian.org/debian-security" \
   --keyring-packages debian-archive-keyring \
   --bootappend-live "boot=live components username=smbkdv hostname=smbkdv" \
   --debian-installer false

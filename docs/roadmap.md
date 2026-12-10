@@ -24,14 +24,15 @@
 - [x] Define and test a disk identity token (device path, major:minor, stable serial/WWN, model, and capacity).
 - [x] Add a fail-closed preflight library that re-reads inventory and rejects root, mounted, swap, removable, read-only, or held devices.
 - [x] Add backend safety tests using mocked block-device inventory; CI never runs destructive disk commands.
-- [ ] Implement a narrow root-owned Unix-socket service with an allowlisted request schema.
+- [x] Implement a root-owned Unix-socket service with a strict, read-only preflight request schema and peer credential checks.
+- [x] Connect the GTK configuration review to root-side disk identity revalidation; reject requests when the service is unavailable.
 - [ ] Revalidate the selected disk identity immediately before every destructive stage.
 - [ ] Implement GPT/EFI or BIOS boot partitioning and ext4 creation on the selected disk only.
 - [ ] Install Debian 13 with debootstrap, kernel, initramfs, users, locale, network, and GRUB.
 - [ ] Make installation stages idempotent where possible and record durable progress for recovery.
 - [ ] Keep all additional disks and the live installer medium excluded from the target plan.
 
-The current implementation only validates settings and describes an installation plan. It does not partition, format, mount, or write to any block device. The GUI configuration step is preparatory; no installation executor is connected. A future executor must be separately reviewed and tested in disposable VMs before it is enabled in the ISO.
+The current implementation validates settings, asks a root-owned local service to revalidate the selected disk, and describes an installation plan. The service exposes only a read-only preflight operation; it does not partition, format, mount, or write to any block device. Immediate revalidation before each destructive stage and the installation executor are still outstanding. A future executor must be separately reviewed and tested in disposable VMs before it is enabled in the ISO.
 
 ## Milestone 4 — host provisioning
 

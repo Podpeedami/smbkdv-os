@@ -12,9 +12,9 @@ The goal is a bootable installer ISO for Proxmox and physical x86_64 systems. Th
 
 ## Project status
 
-**Early development — no installable ISO is published yet.**
+**Early development.** A first GTK 3 disk-selection frontend is available under `installer/gui/`. The current bootable ISO still uses Debian Installer; the GTK frontend is not yet wired into the boot process.
 
-The first milestone is a reproducible Debian 13 installer ISO with an interactive Debian partitioning step and an automated SMBKDV post-install setup. The installer must never silently select or format a data disk.
+The next milestone is to move to a Debian live installer environment that boots directly into the custom GTK interface. The GTK frontend currently inventories disks and blocks obvious unsafe targets; it does not partition or format disks yet. The installer must never silently select or format a data disk.
 
 ## Planned installation
 

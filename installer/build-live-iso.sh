@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+BUILD_DIR=${BUILD_DIR:-"$ROOT_DIR/.live-build"}
+OUT_DIR=${OUT_DIR:-"$ROOT_DIR/dist"}
+
+command -v lb >/dev/null 2>&1 || {
+  echo "live-build is required (install the Debian live-build package)." >&2
+  exit 1
+}
+command -v xorriso >/dev/null 2>&1 || {
+  echo "xorriso is required." >&2
+  exit 1
+}
+
+rm -rf "$BUILD_DIR"
+mkdir -p "$BUILD_DIR" "$OUT_DIR"
+cd "$BUILD_DIR"
+
+echo "==> Configuring Debian 13 live system"
+lb config \
+  --distribution trixie \
+  --architectures amd64 \
+  --binary-images iso-hybrid \
+  --archive-areas "main contrib non-free-firmware" \
+  --bootappend-live "boot=live components username=smbkdv hostname=smbkdv" \
+  --debian-installer false
+
+echo "==> Adding SMBKDV graphical installer"
+mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer
+cp "$ROOT_DIR/installer/live-build/package-lists/smbkdv.list.chroot" config/package-lists/
+cp -a "$ROOT_DIR/installer/gui/." config/includes.chroot/opt/smbkdv-installer/
+cp -a "$ROOT_DIR/installer/live-build/includes.chroot/." config/includes.chroot/
+chmod 0755 config/includes.chroot/usr/local/bin/smbkdv-installer
+
+echo "==> Building live ISO"
+lb build
+
+ISO="$BUILD_DIR/live-image-amd64.hybrid.iso"
+if [[ ! -s "$ISO" ]]; then
+  echo "Expected live-build output was not created: $ISO" >&2
+  find "$BUILD_DIR" -maxdepth 2 -type f -name '*.iso' -print >&2
+  exit 1
+fi
+
+OUTPUT="$OUT_DIR/smbkdv-os-debian13-amd64.iso"
+install -m 0644 "$ISO" "$OUTPUT"
+echo "==> SMBKDV live ISO created"
+sha256sum "$OUTPUT"
+ls -lh "$OUTPUT"

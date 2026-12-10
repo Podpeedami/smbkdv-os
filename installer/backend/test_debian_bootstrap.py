@@ -93,7 +93,21 @@ class DebianBootstrapTests(unittest.TestCase):
             provisioning_dir=self.provisioning.name,
         )
         commands = [entry[0] for entry in calls]
-        grub = next(cmd for cmd in commands if cmd[:3] == ["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "grub-install"])
+        debootstrap = next(cmd for cmd in commands if cmd[0] == "debootstrap")
+        self.assertNotIn("grub-efi-amd64", debootstrap)
+        self.assertNotIn("shim-signed", debootstrap)
+        preseed = next(i for i, cmd in enumerate(commands)
+                       if cmd[:3] == ["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "debconf-set-selections"])
+        install = next(i for i, cmd in enumerate(commands)
+                       if cmd[:5] == ["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "apt-get", "install", "-y"]
+                       and "grub-efi-amd64" in cmd)
+        grub_index = next(i for i, cmd in enumerate(commands)
+                          if cmd[:3] == ["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "grub-install"])
+        self.assertLess(preseed, install)
+        self.assertLess(install, grub_index)
+        self.assertIn("grub-efi-amd64 grub-efi/install_devices_empty boolean true",
+                      calls[preseed][1]["input"])
+        grub = commands[grub_index]
         self.assertIn("--no-nvram", grub)
         self.assertIn("--removable", grub)
         self.assertIn(["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "systemctl", "enable", "systemd-networkd"], commands)

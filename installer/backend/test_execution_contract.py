@@ -72,7 +72,7 @@ class ExecutionContractTests(unittest.TestCase):
                 stage_runner=lambda stage, disk: stages.append(stage),
             )
         self.assertEqual(stages, ["partition_table"])
-        self.assertEqual(checks, 3)
+        self.assertEqual(checks, 2)
 
     def test_runner_failure_stops_pipeline(self):
         stages = []

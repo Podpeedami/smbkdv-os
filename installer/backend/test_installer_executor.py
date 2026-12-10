@@ -29,6 +29,10 @@ class InstallerExecutorTests(unittest.TestCase):
             },
         }
 
+    def run_install(self, *args, **kwargs):
+        kwargs.setdefault("boot_mode_detector", lambda: "uefi")
+        return execute_install_request(*args, **kwargs)
+
     def inventory(self, changed=False):
         selected = {
             "name": "sdb", "path": "/dev/sdb", "type": "disk",
@@ -129,6 +133,14 @@ class InstallerExecutorTests(unittest.TestCase):
             )
         self.assertEqual(calls, ["partition"])
         self.assertEqual(inventory_calls, 2)
+
+
+    def test_rejects_boot_mode_that_does_not_match_live_firmware(self):
+        with self.assertRaisesRegex(InstallRequestError, "does not match the firmware"):
+            execute_install_request(
+                self.request,
+                boot_mode_detector=lambda: "bios",
+            )
 
     def test_bootstrap_failure_is_returned_to_caller(self):
         def partitioner(*args, **kwargs):

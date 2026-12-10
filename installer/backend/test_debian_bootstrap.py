@@ -67,7 +67,7 @@ class DebianBootstrapTests(unittest.TestCase):
         with self.assertRaises(BootstrapError):
             bootstrap_debian(
                 self.identity, self.config,
-                revalidate=lambda: self.identity,
+                revalidate=lambda **_kwargs: self.identity,
                 run=fail_on_chroot, mount_root="/tmp/smbkdv-bootstrap-test",
             )
         commands = [entry[0] for entry in calls]
@@ -88,7 +88,7 @@ class DebianBootstrapTests(unittest.TestCase):
                 return SimpleNamespace(stdout="uuid-value\\n", stderr="")
             return SimpleNamespace(stdout="", stderr="")
         bootstrap_debian(
-            self.identity, self.config, revalidate=lambda: self.identity,
+            self.identity, self.config, revalidate=lambda **_kwargs: self.identity,
             run=run, mount_root="/tmp/smbkdv-bootstrap-uefi-success",
             provisioning_dir=self.provisioning.name,
         )
@@ -114,7 +114,7 @@ class DebianBootstrapTests(unittest.TestCase):
                 return SimpleNamespace(stdout="root-uuid\\n", stderr="")
             return SimpleNamespace(stdout="", stderr="")
         bootstrap_debian(
-            self.identity, config, revalidate=lambda: self.identity,
+            self.identity, config, revalidate=lambda **_kwargs: self.identity,
             run=run, mount_root="/tmp/smbkdv-bootstrap-bios-success",
             provisioning_dir=self.provisioning.name,
         )
@@ -148,7 +148,7 @@ class DebianBootstrapTests(unittest.TestCase):
             return SimpleNamespace(stdout="", stderr="")
         with self.assertRaises(BootstrapError):
             bootstrap_debian(
-                self.identity, config, revalidate=lambda: self.identity,
+                self.identity, config, revalidate=lambda **_kwargs: self.identity,
                 run=run, mount_root="/tmp/smbkdv-bootstrap-bios-test",
                 provisioning_dir=self.provisioning.name,
             )

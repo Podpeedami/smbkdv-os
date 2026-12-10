@@ -1,0 +1,30 @@
+[Unit]
+Description=SMBKDV installer read-only disk preflight service
+After=local-fs.target
+Before=graphical.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+RuntimeDirectory=smbkdv-installer
+RuntimeDirectoryMode=0755
+WorkingDirectory=/usr/local/lib/smbkdv-installer
+ExecStart=/usr/bin/python3 /usr/local/lib/smbkdv-installer/installer_service.py
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

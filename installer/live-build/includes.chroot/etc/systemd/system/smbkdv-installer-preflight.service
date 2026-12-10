@@ -9,6 +9,7 @@ User=root
 Group=root
 RuntimeDirectory=smbkdv-installer
 RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
 WorkingDirectory=/usr/local/lib/smbkdv-installer
 ExecStart=/usr/bin/python3 /usr/local/lib/smbkdv-installer/installer_service.py
 Restart=on-failure

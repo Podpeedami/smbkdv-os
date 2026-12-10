@@ -136,6 +136,7 @@ def validate_target(
     run: Callable[..., str] | None = None,
     root_disks: set[str] | None = None,
     holders: Callable[[str], list[str]] = _holders,
+    allowed_mountpoints: set[str] | None = None,
 ) -> DiskIdentity:
     """Re-read live inventory and fail closed unless identity and safety match."""
     if run is None:
@@ -175,11 +176,14 @@ def validate_target(
         raise DiskSafetyError("target disk is read-only")
 
     descendants = list(_walk(node))
-    if any(
-        item.get("mountpoints") and any(point for point in item["mountpoints"])
-        or item.get("mountpoint")
+    allowed = allowed_mountpoints or set()
+    mounted_points = {
+        str(point)
         for item in descendants
-    ):
+        for point in (item.get("mountpoints") or [item.get("mountpoint")])
+        if point
+    }
+    if mounted_points - allowed:
         raise DiskSafetyError("target disk or one of its partitions is mounted")
     if any(str(item.get("fstype") or "").lower() == "swap" for item in descendants):
         raise DiskSafetyError("target disk contains active or configured swap")

@@ -223,6 +223,21 @@ def bootstrap_debian(
         _run(run, ["chroot", str(root), "update-grub"])
         _run(run, ["chroot", str(root), "systemctl", "enable", "ssh"])
         _run(run, ["chroot", str(root), "systemctl", "enable", "systemd-networkd"])
+        _run(run, ["chroot", str(root), "systemctl", "enable", "systemd-networkd-wait-online.service"])
+
+        # Install the appliance host-provisioning script into the target.
+        # It runs once on first boot, after networking is available.
+        provisioning = Path("/opt/smbkdv-installer/provisioning")
+        setup_script = provisioning / "install-smbkdv.sh"
+        firstboot_unit = provisioning / "smbkdv-firstboot.service"
+        if not setup_script.is_file() or not firstboot_unit.is_file():
+            raise BootstrapError("SMBKDV first-boot provisioning files are missing from the installer")
+        _write(root, "/opt/smbkdv-os/install-smbkdv.sh",
+               setup_script.read_text(encoding="utf-8"), 0o750)
+        _write(root, "/etc/systemd/system/smbkdv-firstboot.service",
+               firstboot_unit.read_text(encoding="utf-8"), 0o644)
+        verify()
+        _run(run, ["chroot", str(root), "systemctl", "enable", "smbkdv-firstboot.service"])
         verify()
     except Exception as exc:
         primary_error = exc

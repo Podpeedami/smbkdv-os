@@ -146,7 +146,7 @@ def bootstrap_debian(
             "debootstrap", "--arch=amd64", "--variant=minbase",
             "--include=" + ",".join(include), "trixie", str(root),
             "http://deb.debian.org/debian",
-        ])
+        ], env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
 
         _write(root, "/etc/hostname", config.hostname + "\n")
         _write(root, "/etc/hosts", "127.0.0.1 localhost\n127.0.1.1 " + config.hostname + "\n")

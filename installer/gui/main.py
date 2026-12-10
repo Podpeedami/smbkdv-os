@@ -67,6 +67,51 @@ def request_disk_preflight(disk: Disk) -> dict:
 
 
 
+def request_install(disk: Disk, config: InstallConfig, confirmation: str, progress) -> dict:
+    request = {
+        "protocol": 1,
+        "action": "install",
+        "identity": {
+            "path": disk.path,
+            "size_bytes": disk.size_bytes,
+            "model": disk.model,
+            "serial": disk.serial,
+            "wwn": disk.wwn,
+            "major_minor": disk.major_minor,
+        },
+        "confirmation": confirmation,
+        "config": {
+            "hostname": config.hostname,
+            "username": config.username,
+            "timezone": config.timezone,
+            "password_hash": config.user_password_hash,
+            "locale": config.locale,
+            "keyboard": config.keyboard,
+            "boot_mode": config.boot_mode,
+        },
+    }
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(3600)
+        client.connect(INSTALL_SOCKET)
+        client.sendall(json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n")
+        pending = bytearray()
+        while True:
+            chunk = client.recv(4096)
+            if not chunk:
+                raise RuntimeError("Installer service disconnected before returning a result.")
+            pending.extend(chunk)
+            while b"\n" in pending:
+                line, _, remainder = pending.partition(b"\n")
+                pending = bytearray(remainder)
+                message = json.loads(line.decode("utf-8"))
+                if message.get("event") == "stage":
+                    progress(message.get("message", message.get("stage", "Working...")))
+                elif "ok" in message:
+                    if not message["ok"]:
+                        raise RuntimeError(message.get("error", "Installation failed."))
+                    return message
+
+
 def format_size(value: int) -> str:
     size = float(value)
     for unit in ("B", "KB", "MB", "GB", "TB"):

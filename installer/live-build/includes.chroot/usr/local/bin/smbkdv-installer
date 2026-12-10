@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd /opt/smbkdv-installer
+exec /usr/bin/python3 /opt/smbkdv-installer/main.py

@@ -3,7 +3,7 @@ name: Build SMBKDV OS ISO
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, feature/live-gtk-installer-boot]
     paths:
       - "installer/**"
       - "scripts/**"
@@ -25,16 +25,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install ISO tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xorriso curl
       - name: Test GTK installer disk inventory
-        run: python3 -m unittest discover -s installer/gui -p 'test_*.py'
-      - name: Build Debian 13 based ISO
         run: |
-          chmod +x installer/build-iso.sh
-          installer/build-iso.sh
+          python3 -m unittest discover -s installer/gui -p 'test_*.py'
+      - name: Test installer backend disk guard
+        run: |
+          if [ -d installer/backend ]; then
+            python3 -m unittest discover -s installer/backend -p 'test_*.py'
+          fi
+      - name: Build Debian 13 live ISO
+        run: |
+          set -Eeuo pipefail
+          docker rm -f smbdkv-live-build >/dev/null 2>&1 || true
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          docker run --name smbdkv-live-build --privileged \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            debian:trixie \
+            bash -lc '
+              set -e
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates live-build xorriso python3
+              chmod +x installer/build-live-iso.sh
+              installer/build-live-iso.sh
+            '
+          docker cp smbdkv-live-build:/workspace/dist/smbkdv-os-debian13-amd64.iso "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
+          docker rm smbdkv-live-build
+          test -s "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
+          sha256sum "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
+          ls -lh "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:

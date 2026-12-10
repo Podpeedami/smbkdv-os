@@ -12,17 +12,17 @@ The goal is a bootable installer ISO for Proxmox and physical x86_64 systems. Th
 
 ## Project status
 
-**Early development.** A first GTK 3 disk-selection frontend is available under `installer/gui/`. The current bootable ISO still uses Debian Installer; the GTK frontend is not yet wired into the boot process.
+**Early development.** The installer is transitioning from Debian Installer to a Debian Live environment that starts the SMBKDV GTK interface automatically.
 
-The next milestone is to move to a Debian live installer environment that boots directly into the custom GTK interface. The GTK frontend currently inventories disks and blocks obvious unsafe targets; it does not partition or format disks yet. The installer must never silently select or format a data disk.
+The live image contains a minimal X11/Openbox session, LightDM autologin for the dedicated live user, and the GTK disk-selection frontend. The frontend inventories disks and blocks obvious unsafe targets. It does **not** partition, format, install Debian, or write to disks yet. This first live-image milestone is intended to validate boot and UI behavior in Proxmox before adding the installation backend.
 
 ## Planned installation
 
-1. Boot the VM from the SMBKDV OS ISO.
-2. Complete Debian installation and explicitly select the system disk in Debian Installer.
-3. Reboot into the installed Debian system.
-4. Run the SMBKDV first-boot setup to install Docker, deploy SMB Manager, and install the host disk agent.
-5. Open the web interface and prepare additional data disks there when needed.
+1. Boot the VM from the SMBKDV OS live ISO.
+2. The SMBKDV graphical installer opens and displays available disks.
+3. Select and explicitly confirm the intended system disk.
+4. The future installation backend will independently revalidate the disk identity before any destructive operation.
+5. Install Debian and SMBKDV host components, then reboot into the installed system.
 
 ## Hardware / VM baseline
 
@@ -34,12 +34,13 @@ The next milestone is to move to a Debian live installer environment that boots 
 
 ## Safety
 
-The installer only partitions the system disk selected interactively in Debian Installer. Additional disks are not touched. Disk preparation and reformatting remain explicit, separately confirmed operations in the SMB Manager web interface.
+The current graphical frontend is read-only. It does not modify any disk. The future backend must require explicit confirmation and independently revalidate the selected device. Additional data disks must remain untouched throughout installation and first boot.
 
 ## Repository layout
 
-- `installer/` — Debian Installer preseed and ISO customization
+- `installer/gui/` — GTK installer frontend and read-only disk inventory
+- `installer/live-build/` — Debian Live packages and graphical-session configuration
+- `installer/build-live-iso.sh` — reproducible live ISO build entry point
 - `scripts/` — first-boot and post-install setup
 - `systemd/` — host-side service units
-- `.github/workflows/` — reproducible ISO build and release
-
+- `.github/workflows/` — CI build and test workflow

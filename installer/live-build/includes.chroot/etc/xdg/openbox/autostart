@@ -1,0 +1,7 @@
+#!/bin/sh
+# Openbox executes this file when the graphical session starts.
+# Keep startup asynchronous so the window manager remains responsive.
+(
+  sleep 3
+  /usr/local/bin/smbkdv-installer >> /tmp/smbkdv-installer.log 2>&1
+) &

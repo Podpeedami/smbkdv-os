@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=SMBKDV OS Installer
+Comment=Start the SMBKDV OS graphical installer
+Exec=/usr/local/bin/smbkdv-installer
+Terminal=false
+X-GNOME-Autostart-enabled=true

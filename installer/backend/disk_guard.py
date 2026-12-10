@@ -55,30 +55,55 @@ def _walk(node: dict[str, Any]):
 
 
 def _root_disk_paths(run: Callable[..., str]) -> set[str]:
+    """Return disks backing the live root and installer medium.
+
+    Debian Live commonly exposes an overlay root. In that case the read-only
+    installer medium is the authoritative physical device that must be kept
+    out of the target set.
+    """
+    sources: list[str] = []
     try:
-        source = run("findmnt", "--noheadings", "--output", "SOURCE", "/").strip()
-        if not source:
-            raise DiskSafetyError("cannot identify the running root filesystem")
-        raw = json.loads(run(
-            "lsblk", "--json", "--inverse", "--paths", "--output", "PATH,TYPE", source
-        ))
-    except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as exc:
-        raise DiskSafetyError(f"cannot determine disks backing the running system: {exc}") from exc
+        root_source = run("findmnt", "--noheadings", "--output", "SOURCE", "/").strip()
+        if root_source and root_source != "overlay":
+            sources.append(root_source)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise DiskSafetyError(f"cannot identify the running root filesystem: {exc}") from exc
+
+    for mountpoint in ("/run/live/medium", "/lib/live/mount/medium"):
+        try:
+            medium_source = run(
+                "findmnt", "--noheadings", "--output", "SOURCE", mountpoint
+            ).strip()
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        if medium_source:
+            sources.append(medium_source)
+            break
+
+    if not sources:
+        raise DiskSafetyError("cannot identify the live installer medium or running root disk")
 
     result: set[str] = set()
+    for source in sources:
+        try:
+            raw = json.loads(run(
+                "lsblk", "--json", "--inverse", "--paths", "--output", "PATH,TYPE", source
+            ))
+        except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as exc:
+            raise DiskSafetyError(f"cannot resolve backing disk for {source}: {exc}") from exc
 
-    def visit(node: dict[str, Any]) -> None:
-        if node.get("type") == "disk" and node.get("path"):
-            result.add(str(node["path"]))
-        for child in node.get("children") or []:
-            visit(child)
+        def visit(node: dict[str, Any]) -> None:
+            if node.get("type") == "disk" and node.get("path"):
+                result.add(str(node["path"]))
+            for child in node.get("children") or []:
+                visit(child)
 
-    for node in raw.get("blockdevices") or []:
-        visit(node)
+        for node in raw.get("blockdevices") or []:
+            visit(node)
+
     if not result:
-        raise DiskSafetyError("root filesystem backing disk could not be proven")
+        raise DiskSafetyError("root/live installer backing disk could not be proven")
     return result
-
 
 def _load_inventory(run: Callable[..., str]) -> list[dict[str, Any]]:
     try:

@@ -119,12 +119,19 @@ def bootstrap_debian(
 
     p1, p2 = partition_path(expected.path, 1), partition_path(expected.path, 2)
     mounts: list[str] = []
+    allowed_mountpoints: set[str] = set()
     primary_error: Exception | None = None
+
+    def verify() -> None:
+        current = revalidate(allowed_mountpoints=allowed_mountpoints)
+        if not isinstance(current, DiskIdentity) or current != expected:
+            raise DiskSafetyError("selected disk identity changed during Debian installation")
 
     try:
         verify()
         _run(run, ["mount", p2, str(root)])
         mounts.append(str(root))
+        allowed_mountpoints.add(str(root))
 
         if config.boot_mode == "uefi":
             efi = root / "boot/efi"
@@ -132,6 +139,7 @@ def bootstrap_debian(
             verify()
             _run(run, ["mount", p1, str(efi)])
             mounts.append(str(efi))
+            allowed_mountpoints.add(str(efi))
 
         verify()
         include = [

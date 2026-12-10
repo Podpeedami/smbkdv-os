@@ -43,13 +43,13 @@ cp "$ROOT_DIR/systemd/smbkdv-firstboot.service" iso-root/smbkdv/smbkdv-firstboot
 
 # Keep Debian's original bootloader entries and add unattended preseed parameters.
 if [[ -f iso-root/isolinux/txt.cfg ]]; then
-  sed -i '/^[[:space:]]*append[[:space:]]/ s/$/ auto=true priority=critical preseed/file=\/cdrom\/smbkdv\/preseed.cfg/' iso-root/isolinux/txt.cfg
+  sed -i '/^[[:space:]]*append[[:space:]]/ s|$| auto=true priority=critical preseed/file=/cdrom/smbkdv/preseed.cfg|' iso-root/isolinux/txt.cfg
 else
   echo "Expected isolinux/txt.cfg was not found in Debian ISO." >&2
   exit 1
 fi
 if [[ -f iso-root/boot/grub/grub.cfg ]]; then
-  sed -i '/^[[:space:]]*linux[[:space:]]/ s/$/ auto=true priority=critical preseed/file=\/cdrom\/smbkdv\/preseed.cfg/' iso-root/boot/grub/grub.cfg
+  sed -i '/^[[:space:]]*linux[[:space:]]/ s|$| auto=true priority=critical preseed/file=/cdrom/smbkdv/preseed.cfg|' iso-root/boot/grub/grub.cfg
 else
   echo "Expected boot/grub/grub.cfg was not found in Debian ISO." >&2
   exit 1

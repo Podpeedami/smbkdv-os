@@ -42,10 +42,13 @@ lb config \
 echo "==> Adding SMBKDV graphical installer"
 mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer/backend config/includes.chroot/opt/smbkdv-installer/provisioning config/includes.chroot/usr/local/lib/smbkdv-installer config/includes.chroot/etc/systemd/system/multi-user.target.wants
 cp "$ROOT_DIR/installer/live-build/package-lists/smbkdv.list.chroot" config/package-lists/
-cp -a "$ROOT_DIR/installer/gui/." config/includes.chroot/opt/smbkdv-installer/\ncp "$ROOT_DIR/scripts/install-smbkdv.sh" config/includes.chroot/opt/smbkdv-installer/provisioning/\ncp "$ROOT_DIR/systemd/smbkdv-firstboot.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
+cp -a "$ROOT_DIR/installer/gui/." config/includes.chroot/opt/smbkdv-installer/
+cp "$ROOT_DIR/scripts/install-smbkdv.sh" config/includes.chroot/opt/smbkdv-installer/provisioning/
+cp "$ROOT_DIR/systemd/smbkdv-firstboot.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
 cp -a "$ROOT_DIR/installer/backend/install_plan.py" config/includes.chroot/opt/smbkdv-installer/backend/
 cp -a "$ROOT_DIR/installer/backend/disk_guard.py" "$ROOT_DIR/installer/backend/installer_service.py" "$ROOT_DIR/installer/backend/disk_operations.py" "$ROOT_DIR/installer/backend/debian_bootstrap.py" "$ROOT_DIR/installer/backend/installer_executor.py" config/includes.chroot/usr/local/lib/smbkdv-installer/
-ln -sfn ../smbkdv-installer-preflight.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-preflight.service\nln -sfn ../smbkdv-installer-install.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-install.service
+ln -sfn ../smbkdv-installer-preflight.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-preflight.service
+ln -sfn ../smbkdv-installer-install.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-install.service
 cp -a "$ROOT_DIR/installer/live-build/includes.chroot/." config/includes.chroot/
 chmod 0755 config/includes.chroot/usr/local/bin/smbkdv-installer
 

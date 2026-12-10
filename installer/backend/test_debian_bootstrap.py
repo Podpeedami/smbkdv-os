@@ -1,0 +1,94 @@
+import unittest
+from types import SimpleNamespace
+
+from disk_guard import DiskIdentity, DiskSafetyError
+from debian_bootstrap import BootstrapError, TargetConfig, bootstrap_debian, validate_target_config
+
+
+class DebianBootstrapTests(unittest.TestCase):
+    def setUp(self):
+        self.identity = DiskIdentity(
+            path="/dev/sdb", size_bytes=20_000_000_000,
+            model="QEMU HARDDISK", serial="SAFE-SERIAL-001",
+            wwn="", major_minor="8:16",
+        )
+        self.config = TargetConfig(
+            hostname="smbkdv", username="admin", timezone="Europe/Berlin",
+            password_hash="$6$rounds=5000$salt$" + "a" * 86,
+            locale="en_US.UTF-8", keyboard="us", boot_mode="uefi",
+        )
+
+    def test_rejects_invalid_configuration(self):
+        with self.assertRaisesRegex(BootstrapError, "hostname"):
+            validate_target_config(TargetConfig(
+                hostname="../bad", username="admin", timezone="Europe/Berlin",
+                password_hash=self.config.password_hash, locale="en_US.UTF-8",
+                keyboard="us", boot_mode="uefi",
+            ))
+
+    def test_identity_change_stops_before_mount(self):
+        calls = []
+        def run(argv, **kwargs):
+            calls.append(argv)
+            return SimpleNamespace(stdout="", stderr="")
+        with self.assertRaisesRegex(DiskSafetyError, "identity changed"):
+            bootstrap_debian(
+                self.identity, self.config,
+                revalidate=lambda: DiskIdentity(
+                    path="/dev/sdb", size_bytes=1, model="QEMU HARDDISK",
+                    serial="SAFE-SERIAL-001", wwn="", major_minor="8:16"),
+                run=run, mount_root="/tmp/smbkdv-bootstrap-test",
+            )
+        self.assertEqual(calls, [])
+
+    def test_mount_and_debootstrap_commands_use_only_selected_partitions(self):
+        calls = []
+        def run(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if argv[0] == "blkid":
+                return SimpleNamespace(stdout="test-uuid\n", stderr="")
+            return SimpleNamespace(stdout="", stderr="")
+        # Stop after the first chroot operation to avoid needing a real target.
+        def fail_on_chroot(argv, **kwargs):
+            result = run(argv, **kwargs)
+            if argv[0] == "chroot":
+                raise OSError("test stop")
+            return result
+        with self.assertRaises(BootstrapError):
+            bootstrap_debian(
+                self.identity, self.config,
+                revalidate=lambda: self.identity,
+                run=fail_on_chroot, mount_root="/tmp/smbkdv-bootstrap-test",
+            )
+        commands = [entry[0] for entry in calls]
+        self.assertIn(["mount", "/dev/sdb2", "/tmp/smbkdv-bootstrap-test"], commands)
+        self.assertIn(["mount", "/dev/sdb1", "/tmp/smbkdv-bootstrap-test/boot/efi"], commands)
+        debootstrap = next(cmd for cmd in commands if cmd[0] == "debootstrap")
+        self.assertEqual(debootstrap[-2:], [" /tmp/smbkdv-bootstrap-test".strip(), "http://deb.debian.org/debian"])
+        self.assertNotIn("/dev/sda", str(commands))
+        self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test/boot/efi"], commands)
+        self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test"], commands)
+
+    def test_bios_does_not_mount_efi_partition(self):
+        config = TargetConfig(
+            hostname="smbkdv", username="admin", timezone="Europe/Berlin",
+            password_hash=self.config.password_hash, locale="en_US.UTF-8",
+            keyboard="us", boot_mode="bios",
+        )
+        calls = []
+        def run(argv, **kwargs):
+            calls.append(argv)
+            if argv[0] == "chroot":
+                raise OSError("test stop")
+            return SimpleNamespace(stdout="", stderr="")
+        with self.assertRaises(BootstrapError):
+            bootstrap_debian(
+                self.identity, config, revalidate=lambda: self.identity,
+                run=run, mount_root="/tmp/smbkdv-bootstrap-bios-test",
+            )
+        self.assertNotIn("/dev/sdb1", str(calls))
+        self.assertIn(["grub-install", "--target=i386-pc", "--recheck", "/dev/sdb"], calls)
+
+
+if __name__ == "__main__":
+    unittest.main()

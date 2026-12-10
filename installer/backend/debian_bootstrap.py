@@ -142,8 +142,8 @@ def bootstrap_debian(
             "openssh-server", "ca-certificates", "curl", "gnupg", "locales",
             "keyboard-configuration", "grub-common",
         ]
-        if config.boot_mode == "uefi":
-            include.extend(["grub-efi-amd64", "shim-signed"])
+        # Install the boot-mode-specific GRUB package only after debconf has
+        # been preseeded for the exact non-interactive target layout.
         _run(run, [
             "debootstrap", "--arch=amd64", "--variant=minbase",
             "--include=" + ",".join(include), "trixie", str(root),
@@ -219,6 +219,14 @@ def bootstrap_debian(
             _run(run, ["chroot", str(root), "grub-install", "--target=i386-pc",
                        "--recheck", expected.path], env=noninteractive)
         else:
+            # Avoid the interactive EFI-device question during package setup;
+            # the explicit removable-media install is performed afterwards.
+            _run(run, ["chroot", str(root), "debconf-set-selections"],
+                 input_text="grub-efi-amd64 grub-efi/install_devices multiselect\n"
+                            "grub-efi-amd64 grub-efi/install_devices_empty boolean true\n")
+            verify()
+            _run(run, ["chroot", str(root), "apt-get", "install", "-y",
+                       "grub-efi-amd64", "shim-signed"], env=noninteractive)
             verify()
             _run(run, ["chroot", str(root), "grub-install", "--target=x86_64-efi",
                        "--efi-directory=/boot/efi", "--bootloader-id=SMBKDV",

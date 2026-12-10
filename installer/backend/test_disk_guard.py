@@ -100,7 +100,7 @@ class DiskGuardTests(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, args)
             if args[0] == "lsblk":
                 return json.dumps({"blockdevices": [{
-                    "path": "/dev/sr0", "type": "disk", "children": []
+                    "path": "/dev/sr0", "type": "rom", "children": []
                 }]})
             raise AssertionError(args)
 

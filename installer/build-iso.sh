@@ -34,6 +34,8 @@ echo "==> Extracting ISO"
 rm -rf iso-root
 mkdir iso-root
 xorriso -osirrox on -indev debian-netinst.iso -extract / iso-root >/dev/null 2>&1
+# Debian ISO files retain read-only permissions; sed -i needs writable parent dirs/files.
+chmod u+w iso-root/isolinux iso-root/boot/grub iso-root/isolinux/txt.cfg iso-root/boot/grub/grub.cfg
 
 echo "==> Injecting SMBKDV installer payload"
 mkdir -p iso-root/smbkdv

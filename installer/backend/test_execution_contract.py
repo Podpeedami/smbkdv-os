@@ -53,7 +53,7 @@ class ExecutionContractTests(unittest.TestCase):
         def revalidate():
             nonlocal checks
             checks += 1
-            if checks == 3:
+            if checks == 2:
                 return DiskIdentity(
                     path="/dev/sdb",
                     size_bytes=21_000_000_000,

@@ -1,0 +1,14 @@
+[Unit]
+Description=SMBKDV OS first boot provisioning
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/opt/smbkdv-os/install-smbkdv.sh
+
+[Service]
+Type=oneshot
+ExecStart=/opt/smbkdv-os/install-smbkdv.sh
+RemainAfterExit=yes
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

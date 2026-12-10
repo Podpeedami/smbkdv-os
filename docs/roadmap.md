@@ -28,12 +28,12 @@
 - [x] Connect the GTK configuration review to root-side disk identity revalidation; reject requests when the service is unavailable.
 - [x] Define a non-executing staged-install contract requiring explicit destructive confirmation and fresh disk identity validation before every stage.
 - [ ] Connect the staged contract to a narrowly allowlisted root executor; no destructive stage runner is implemented yet.
-- [ ] Implement GPT/EFI or BIOS boot partitioning and ext4 creation on the selected disk only.
-- [ ] Install Debian 13 with debootstrap, kernel, initramfs, users, locale, network, and GRUB.
+- [x] Add an isolated, allowlisted GPT/EFI or BIOS partitioning and filesystem-creation module with exact-path confirmation and fresh identity checks; not yet connected to the ISO service.
+- [x] Add an isolated Debian 13 debootstrap/configuration/GRUB executor with target-only mounts and cleanup; not yet connected to the ISO service.
 - [ ] Make installation stages idempotent where possible and record durable progress for recovery.
 - [ ] Keep all additional disks and the live installer medium excluded from the target plan.
 
-The current implementation validates settings, asks a root-owned local service to revalidate the selected disk, and describes an installation plan. A pure staged-execution contract now requires explicit destructive confirmation and revalidates the complete disk identity before every stage. It accepts only injected callbacks and typed stage names; it contains no command runner and performs no partitioning, formatting, mounting, or filesystem writes. The root service still exposes only read-only preflight. A narrowly allowlisted executor must be implemented and separately reviewed and tested in disposable VMs before it is enabled in the ISO.
+The current ISO still validates settings, asks a root-owned local service to revalidate the selected disk, and describes an installation plan. Isolated backend modules now implement target-only partitioning/formatting and Debian 13 bootstrap/GRUB operations with typed inputs, exact-path destructive confirmation, and fresh identity checks. These modules are not yet exposed by the root service or called by the GUI; the ISO remains non-destructive. The root service still exposes read-only preflight. A strict install protocol, complete error/recovery handling, CI validation, and disposable BIOS/UEFI VM tests are required before these operations can be enabled in the ISO.
 
 ## Milestone 4 — host provisioning
 

@@ -46,6 +46,9 @@ def validate_target_config(config: TargetConfig) -> None:
         raise BootstrapError("invalid administrator username")
     if not TIMEZONE.fullmatch(config.timezone) or ".." in config.timezone.split("/"):
         raise BootstrapError("invalid timezone")
+    zoneinfo = Path("/usr/share/zoneinfo").joinpath(*config.timezone.split("/"))
+    if not zoneinfo.is_file():
+        raise BootstrapError("timezone does not exist in the installer zoneinfo database")
     if not CRYPT_HASH.fullmatch(config.password_hash):
         raise BootstrapError("password must be a crypt hash")
     if config.locale not in SUPPORTED_LOCALES or config.keyboard not in SUPPORTED_KEYBOARDS:

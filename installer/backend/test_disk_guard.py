@@ -1,7 +1,8 @@
 import json
+import subprocess
 import unittest
 
-from disk_guard import DiskIdentity, DiskSafetyError, validate_target
+from disk_guard import DiskIdentity, DiskSafetyError, _root_disk_paths, validate_target
 
 
 class DiskGuardTests(unittest.TestCase):
@@ -86,6 +87,35 @@ class DiskGuardTests(unittest.TestCase):
                 root_disks={"/dev/sda"},
                 holders=lambda _path: ["dm-0"],
             )
+
+
+    def test_live_overlay_root_protects_physical_installer_medium(self):
+        def fake_run(*args):
+            if args[:2] == ("findmnt", "--noheadings"):
+                mountpoint = args[-1]
+                if mountpoint == "/":
+                    return "overlay"
+                if mountpoint == "/run/live/medium":
+                    return "/dev/sr0"
+                raise subprocess.CalledProcessError(1, args)
+            if args[0] == "lsblk":
+                return json.dumps({"blockdevices": [{
+                    "path": "/dev/sr0", "type": "disk", "children": []
+                }]})
+            raise AssertionError(args)
+
+        self.assertEqual(_root_disk_paths(fake_run), {"/dev/sr0"})
+
+    def test_fails_closed_when_live_medium_cannot_be_identified(self):
+        def fake_run(*args):
+            if args[:2] == ("findmnt", "--noheadings"):
+                if args[-1] == "/":
+                    return "overlay"
+                raise subprocess.CalledProcessError(1, args)
+            raise AssertionError(args)
+
+        with self.assertRaisesRegex(DiskSafetyError, "cannot identify"):
+            _root_disk_paths(fake_run)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ class InstallPlanTests(unittest.TestCase):
             "hostname": "smbkdv",
             "username": "admin",
             "timezone": "Europe/Berlin",
+            "user_password_hash": "$6$rounds=5000$salt$" + "a" * 86,
             "boot_mode": "uefi",
         }
         values.update(changes)
@@ -36,11 +37,19 @@ class InstallPlanTests(unittest.TestCase):
 
     def test_rejects_plaintext_password(self):
         with self.assertRaisesRegex(InstallPlanError, "crypt hash"):
-            validate_config(self.config(root_password_hash="plaintext"))
+            validate_config(self.config(user_password_hash="plaintext"))
+
+    def test_requires_password_hash(self):
+        with self.assertRaisesRegex(InstallPlanError, "crypt hash"):
+            validate_config(self.config(user_password_hash=""))
 
     def test_rejects_partition_path_as_target(self):
         with self.assertRaisesRegex(InstallPlanError, "whole-disk"):
             build_plan("/dev/sda1", self.config())
+
+    def test_rejects_non_block_device_path(self):
+        with self.assertRaisesRegex(InstallPlanError, "whole-disk"):
+            build_plan("/dev/../etc/passwd", self.config())
 
     def test_plan_is_pure_and_does_not_run_disk_commands(self):
         plan = build_plan("/dev/sda", self.config())

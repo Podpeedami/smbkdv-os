@@ -78,7 +78,8 @@ def inventory() -> list[Disk]:
 
             collect(node)
             mounted = any(
-                bool(item.get("mountpoints")) or bool(item.get("mountpoint"))
+                any(point for point in (item.get("mountpoints") or []))
+                or bool(item.get("mountpoint"))
                 for item in descendants
             )
             has_swap = any(

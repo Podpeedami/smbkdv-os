@@ -102,6 +102,10 @@ def inventory() -> list[Disk]:
                 reasons.append("removable media is not supported")
             if read_only:
                 reasons.append("device is read-only")
+            if not str(node.get("serial") or "").strip() and not str(node.get("wwn") or "").strip():
+                reasons.append("stable serial/WWN is not reported")
+            if not str(node.get("maj:min") or "").strip():
+                reasons.append("major:minor identity is unavailable")
             eligible = not reasons
             disks.append(Disk(
                 path=path,

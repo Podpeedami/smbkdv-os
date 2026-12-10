@@ -28,13 +28,13 @@ jobs:
       - name: Install ISO tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso curl
+          sudo apt-get install -y live-build xorriso
       - name: Test GTK installer disk inventory
         run: python3 -m unittest discover -s installer/gui -p 'test_*.py'
-      - name: Build Debian 13 based ISO
+      - name: Build Debian 13 live ISO
         run: |
-          chmod +x installer/build-iso.sh
-          installer/build-iso.sh
+          chmod +x installer/build-live-iso.sh
+          installer/build-live-iso.sh
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:

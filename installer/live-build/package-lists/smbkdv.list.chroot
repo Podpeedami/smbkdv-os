@@ -17,3 +17,6 @@ curl
 gnupg
 sudo
 openssl
+debootstrap
+dosfstools
+e2fsprogs

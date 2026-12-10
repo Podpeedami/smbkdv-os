@@ -23,24 +23,28 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: debian:trixie
     steps:
       - uses: actions/checkout@v4
-      - name: Install ISO tools
-        run: |
-          apt-get update
-          apt-get install -y ca-certificates live-build xorriso python3
       - name: Test GTK installer disk inventory
-        run: python3 -m unittest discover -s installer/gui -p 'test_*.py'
+        run: |
+          python3 -m unittest discover -s installer/gui -p 'test_*.py'
       - name: Build Debian 13 live ISO
         run: |
-          chmod +x installer/build-live-iso.sh
-          installer/build-live-iso.sh
+          docker run --privileged --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            debian:trixie \
+            bash -lc '
+              set -e
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates live-build xorriso python3
+              chmod +x installer/build-live-iso.sh
+              installer/build-live-iso.sh
+            '
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:
           name: smbdkv-os-debian13-amd64
-          path: dist/smbkdv-os-debian13-amd64.iso
+          path: dist/smbdkv-os-debian13-amd64.iso
           if-no-files-found: error
           retention-days: 14

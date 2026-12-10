@@ -93,7 +93,9 @@ def _root_disk_paths(run: Callable[..., str]) -> set[str]:
             raise DiskSafetyError(f"cannot resolve backing disk for {source}: {exc}") from exc
 
         def visit(node: dict[str, Any]) -> None:
-            if node.get("type") == "disk" and node.get("path"):
+            if node.get("type") in ("disk", "rom", "loop") and node.get("path"):
+                # ROM/loop devices cannot pass the whole-disk target allowlist,
+                # but recording them makes optical-media live boots safe too.
                 result.add(str(node["path"]))
             for child in node.get("children") or []:
                 visit(child)

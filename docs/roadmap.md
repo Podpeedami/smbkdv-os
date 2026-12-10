@@ -27,13 +27,13 @@
 - [x] Implement a root-owned Unix-socket service with a strict, read-only preflight request schema and peer credential checks.
 - [x] Connect the GTK configuration review to root-side disk identity revalidation; reject requests when the service is unavailable.
 - [x] Define a non-executing staged-install contract requiring explicit destructive confirmation and fresh disk identity validation before every stage.
-- [ ] Connect the staged contract to a narrowly allowlisted root executor; no destructive stage runner is implemented yet.
+- [x] Connect the typed install request to a separate root-owned service with peer credential checks and streamed stage events.
 - [x] Add an isolated, allowlisted GPT/EFI or BIOS partitioning and filesystem-creation module with exact-path confirmation and fresh identity checks; not yet connected to the ISO service.
 - [x] Add an isolated Debian 13 debootstrap/configuration/GRUB executor with target-only mounts and cleanup; not yet connected to the ISO service.
 - [ ] Make installation stages idempotent where possible and record durable progress for recovery.
 - [ ] Keep all additional disks and the live installer medium excluded from the target plan.
 
-The current ISO still validates settings, asks a root-owned local service to revalidate the selected disk, and describes an installation plan. Isolated backend modules now implement target-only partitioning/formatting and Debian 13 bootstrap/GRUB operations with typed inputs, exact-path destructive confirmation, and fresh identity checks. These modules are not yet exposed by the root service or called by the GUI; the ISO remains non-destructive. The root service still exposes read-only preflight. A strict install protocol, complete error/recovery handling, CI validation, and disposable BIOS/UEFI VM tests are required before these operations can be enabled in the ISO.
+The current ISO still validates settings, asks a root-owned local service to revalidate the selected disk, and describes an installation plan. Isolated backend modules now implement target-only partitioning/formatting and Debian 13 bootstrap/GRUB operations with typed inputs, exact-path destructive confirmation, and fresh identity checks. The typed install executor is now exposed through a separate root-owned service and called by the GTK GUI only after exact-path confirmation. The executor streams coarse stage progress. The Debian bootstrap also installs the first-boot provisioning script and enables its systemd unit. This is an experimental destructive build; disposable BIOS/UEFI VM tests, second-disk preservation checks, interrupted-install recovery, and a full post-reboot SMBKDV health test remain release blockers.
 
 ## Milestone 4 — host provisioning
 

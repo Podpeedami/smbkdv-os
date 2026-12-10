@@ -30,12 +30,13 @@ class DiskGuardTests(unittest.TestCase):
             return json.dumps(payload)
         return fake_run
 
-    def validate(self, node=None, roots=None):
+    def validate(self, node=None, roots=None, allowed_mountpoints=None):
         return validate_target(
             self.expected,
             run=self.run_inventory(node),
             root_disks=roots if roots is not None else {"/dev/sda"},
             holders=lambda _path: [],
+            allowed_mountpoints=allowed_mountpoints,
         )
 
     def test_accepts_unchanged_unmounted_disk_with_stable_identity(self):
@@ -78,6 +79,21 @@ class DiskGuardTests(unittest.TestCase):
         changed = dict(self.node, children=[child])
         with self.assertRaisesRegex(DiskSafetyError, "is mounted"):
             self.validate(changed)
+
+
+    def test_allows_only_explicit_installer_mountpoints(self):
+        child = {
+            "name": "sdb2", "path": "/dev/sdb2", "type": "part",
+            "fstype": "ext4", "mountpoints": ["/mnt/smbkdv-target"],
+            "children": [],
+        }
+        mounted = dict(self.node, children=[child])
+        self.assertEqual(
+            self.validate(mounted, allowed_mountpoints={"/mnt/smbkdv-target"}),
+            self.expected,
+        )
+        with self.assertRaisesRegex(DiskSafetyError, "is mounted"):
+            self.validate(mounted, allowed_mountpoints={"/mnt/other"})
 
     def test_rejects_active_holders(self):
         with self.assertRaisesRegex(DiskSafetyError, "active device holders"):

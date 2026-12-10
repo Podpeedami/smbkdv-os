@@ -34,7 +34,7 @@ jobs:
       - name: Build Debian 13 live ISO
         run: |
           chmod +x installer/build-live-iso.sh
-          installer/build-live-iso.sh
+          sudo installer/build-live-iso.sh
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:

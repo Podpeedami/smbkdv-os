@@ -106,6 +106,8 @@ def inventory() -> list[Disk]:
                 reasons.append("stable serial/WWN is not reported")
             if not str(node.get("maj:min") or "").strip():
                 reasons.append("major:minor identity is unavailable")
+            if int(node.get("size") or 0) < 16 * 1024**3:
+                reasons.append("system disk must be at least 16 GiB")
             eligible = not reasons
             disks.append(Disk(
                 path=path,

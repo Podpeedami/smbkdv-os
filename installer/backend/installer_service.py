@@ -37,7 +37,7 @@ def handle_request(
     """Validate a strict preflight request; never execute client-supplied commands."""
     if not isinstance(payload, dict) or set(payload) != {"protocol", "action", "identity"}:
         raise ValueError("request must contain exactly protocol, action, and identity")
-    if payload["protocol"] != 1 or payload["action"] != "preflight":
+    if type(payload["protocol"]) is not int or payload["protocol"] != 1 or payload["action"] != "preflight":
         raise ValueError("unsupported installer protocol or action")
     data = payload["identity"]
     if not isinstance(data, dict) or set(data) != IDENTITY_FIELDS:

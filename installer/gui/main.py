@@ -337,7 +337,7 @@ class InstallerWindow(Gtk.Window):
             dialog.destroy()
             error = Gtk.MessageDialog(
                 transient_for=self, flags=Gtk.DialogFlags.MODAL, message_type=Gtk.MessageType.ERROR,
-                buttons=Gtk.ButtonsType.CLOSE, text="Invalid installation settings",
+                buttons=Gtk.ButtonsType.CLOSE, text="Settings or disk preflight failed",
             )
             error.format_secondary_text(str(exc))
             error.run()

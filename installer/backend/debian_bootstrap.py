@@ -98,6 +98,7 @@ def bootstrap_debian(
     revalidate: Callable[[], DiskIdentity],
     run: Callable[..., Any] = subprocess.run,
     mount_root: str = "/mnt/smbkdv-target",
+    provisioning_dir: str = "/opt/smbkdv-installer/provisioning",
 ) -> None:
     """Install Debian 13 and GRUB on the already partitioned selected disk."""
     validate_target_config(config)
@@ -227,7 +228,7 @@ def bootstrap_debian(
 
         # Install the appliance host-provisioning script into the target.
         # It runs once on first boot, after networking is available.
-        provisioning = Path("/opt/smbkdv-installer/provisioning")
+        provisioning = Path(provisioning_dir)
         setup_script = provisioning / "install-smbkdv.sh"
         firstboot_unit = provisioning / "smbkdv-firstboot.service"
         if not setup_script.is_file() or not firstboot_unit.is_file():

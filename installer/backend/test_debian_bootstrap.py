@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
 from disk_guard import DiskIdentity, DiskSafetyError
@@ -17,6 +19,13 @@ class DebianBootstrapTests(unittest.TestCase):
             password_hash="$6$rounds=5000$salt$" + "a" * 86,
             locale="en_US.UTF-8", keyboard="us", boot_mode="uefi",
         )
+        self.provisioning = tempfile.TemporaryDirectory()
+        provisioning = Path(self.provisioning.name)
+        (provisioning / "install-smbkdv.sh").write_text("#!/bin/sh\n")
+        (provisioning / "smbkdv-firstboot.service").write_text("[Service]\n")
+
+    def tearDown(self):
+        self.provisioning.cleanup()
 
     def test_rejects_invalid_configuration(self):
         with self.assertRaisesRegex(BootstrapError, "hostname"):
@@ -38,6 +47,7 @@ class DebianBootstrapTests(unittest.TestCase):
                     path="/dev/sdb", size_bytes=1, model="QEMU HARDDISK",
                     serial="SAFE-SERIAL-001", wwn="", major_minor="8:16"),
                 run=run, mount_root="/tmp/smbkdv-bootstrap-test",
+                provisioning_dir=self.provisioning.name,
             )
         self.assertEqual(calls, [])
 
@@ -80,6 +90,7 @@ class DebianBootstrapTests(unittest.TestCase):
         bootstrap_debian(
             self.identity, self.config, revalidate=lambda: self.identity,
             run=run, mount_root="/tmp/smbkdv-bootstrap-uefi-success",
+            provisioning_dir=self.provisioning.name,
         )
         commands = [entry[0] for entry in calls]
         grub = next(cmd for cmd in commands if cmd[:3] == ["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "grub-install"])
@@ -105,6 +116,7 @@ class DebianBootstrapTests(unittest.TestCase):
         bootstrap_debian(
             self.identity, config, revalidate=lambda: self.identity,
             run=run, mount_root="/tmp/smbkdv-bootstrap-bios-success",
+            provisioning_dir=self.provisioning.name,
         )
         commands = [entry[0] for entry in calls]
         debootstrap = next(cmd for cmd in commands if cmd[0] == "debootstrap")
@@ -138,6 +150,7 @@ class DebianBootstrapTests(unittest.TestCase):
             bootstrap_debian(
                 self.identity, config, revalidate=lambda: self.identity,
                 run=run, mount_root="/tmp/smbkdv-bootstrap-bios-test",
+                provisioning_dir=self.provisioning.name,
             )
         self.assertNotIn("/dev/sdb1", str(calls))
 

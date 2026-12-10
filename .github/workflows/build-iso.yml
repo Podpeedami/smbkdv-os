@@ -22,6 +22,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xorriso curl
+      - name: Test GTK installer disk inventory
+        run: python3 -m unittest discover -s installer/gui -p 'test_*.py'
       - name: Build Debian 13 based ISO
         run: |
           chmod +x installer/build-iso.sh

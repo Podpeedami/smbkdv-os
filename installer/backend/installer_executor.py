@@ -161,12 +161,22 @@ def serve(path: str = SOCKET_PATH) -> None:
                     request = json.loads(bytes(chunks).split(b"\n", 1)[0].decode("utf-8"))
 
                     def progress(stage: str, message: str) -> None:
-                        _send(connection, {"protocol": 1, "event": "stage", "stage": stage, "message": message})
+                        try:
+                            _send(connection, {"protocol": 1, "event": "stage", "stage": stage, "message": message})
+                        except OSError:
+                            # A disconnected GUI must not interrupt a confirmed install.
+                            pass
 
                     result = execute_install_request(request, progress=progress)
-                    _send(connection, result)
+                    try:
+                        _send(connection, result)
+                    except OSError:
+                        pass
                 except Exception as exc:
-                    _send(connection, {"protocol": 1, "ok": False, "error": str(exc)})
+                    try:
+                        _send(connection, {"protocol": 1, "ok": False, "error": str(exc)})
+                    except OSError:
+                        pass
     finally:
         server.close()
         try:

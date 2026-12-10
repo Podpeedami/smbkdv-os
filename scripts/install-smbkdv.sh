@@ -78,6 +78,10 @@ cd "$APP_DIR"
 docker compose pull
 docker compose up -d --wait --wait-timeout 90
 
+install -d -m 0755 /var/lib/smbkdv-os
+printf 'provisioned_at=%s\\n' "$(date --iso-8601=seconds)" > /var/lib/smbkdv-os/provisioned
+chmod 0600 /var/lib/smbkdv-os/provisioned
+
 echo
 echo "SMBKDV OS setup completed."
 echo "Web interface: http://$(hostname -I | awk '{print $1}'):8082"

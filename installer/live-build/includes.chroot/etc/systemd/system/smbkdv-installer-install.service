@@ -1,7 +1,6 @@
 [Unit]
 Description=SMBKDV destructive Debian installer executor
-After=local-fs.target network-online.target smbkdv-installer-preflight.service
-Wants=network-online.target
+After=local-fs.target smbkdv-installer-preflight.service
 Before=graphical.target
 
 [Service]

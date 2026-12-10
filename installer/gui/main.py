@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""SMBKDV OS graphical installer disk-selection frontend.
+
+This first milestone is intentionally non-destructive: it inventories disks,
+blocks unsafe targets, and presents the explicit system-disk confirmation UI.
+Partitioning and installation are not invoked by this frontend yet.
+"""
+
+from __future__ import annotations
+
+import sys
+
+try:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+except (ImportError, ValueError) as exc:
+    raise SystemExit(
+        "GTK 3 introspection bindings are required. "
+        "Install python3-gi and gir1.2-gtk-3.0."
+    ) from exc
+
+from disk_inventory import Disk, inventory
+
+
+def format_size(value: int) -> str:
+    size = float(value)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1000 or unit == "TB":
+            return f"{size:.1f} {unit}"
+        size /= 1000
+    return f"{size:.1f} TB"
+
+
+class InstallerWindow(Gtk.Window):
+    def __init__(self) -> None:
+        super().__init__(title="SMBKDV OS Installer")
+        self.set_default_size(900, 600)
+        self.set_border_width(24)
+        self.selected: Disk | None = None
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        self.add(root)
+
+        title = Gtk.Label()
+        title.set_markup("<span size='xx-large' weight='bold'>Install SMBKDV OS</span>")
+        title.set_xalign(0)
+        root.pack_start(title, False, False, 0)
+
+        subtitle = Gtk.Label(label="Choose the disk on which Debian and SMBKDV OS will be installed.")
+        subtitle.set_xalign(0)
+        root.pack_start(subtitle, False, False, 0)
+
+        warning = Gtk.Label()
+        warning.set_markup(
+            "<span foreground='#b45309' weight='bold'>"
+            "WARNING: The selected system disk will be erased. "
+            "All other disks must remain untouched.</span>"
+        )
+        warning.set_xalign(0)
+        warning.set_line_wrap(True)
+        root.pack_start(warning, False, False, 0)
+
+        self.store = Gtk.ListStore(str, str, str, str, bool, object)
+        view = Gtk.TreeView(model=self.store)
+        for index, heading in enumerate(("Device", "Capacity", "Model", "Status")):
+            renderer = Gtk.CellRendererText()
+            column = Gtk.TreeViewColumn(heading, renderer, text=index)
+            column.set_resizable(True)
+            column.set_expand(index == 2)
+            view.append_column(column)
+        view.get_selection().connect("changed", self.on_selection_changed)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        scroll.add(view)
+        root.pack_start(scroll, True, True, 0)
+
+        self.detail = Gtk.Label(label="Select an available disk to see its identity.")
+        self.detail.set_xalign(0)
+        self.detail.set_line_wrap(True)
+        root.pack_start(self.detail, False, False, 0)
+
+        self.confirm = Gtk.CheckButton(label="I understand that the selected disk will be completely erased.")
+        self.confirm.set_sensitive(False)
+        self.confirm.connect("toggled", self.on_confirm_toggled)
+        root.pack_start(self.confirm, False, False, 0)
+
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        actions.set_halign(Gtk.Align.END)
+        refresh = Gtk.Button(label="Refresh disks")
+        refresh.connect("clicked", self.refresh_disks)
+        actions.pack_start(refresh, False, False, 0)
+        self.next_button = Gtk.Button(label="Continue")
+        self.next_button.set_sensitive(False)
+        self.next_button.connect("clicked", self.on_continue)
+        actions.pack_start(self.next_button, False, False, 0)
+        root.pack_start(actions, False, False, 0)
+
+        self.view = view
+        self.refresh_disks()
+
+    def refresh_disks(self, *_args) -> None:
+        self.store.clear()
+        self.selected = None
+        self.confirm.set_active(False)
+        self.confirm.set_sensitive(False)
+        self.next_button.set_sensitive(False)
+        try:
+            disks = inventory()
+        except (OSError, ValueError) as exc:
+            self.detail.set_text(f"Could not read disk inventory: {exc}")
+            return
+
+        for disk in disks:
+            status = "Available" if disk.eligible else f"Blocked: {disk.reason}"
+            self.store.append([
+                disk.path, format_size(disk.size_bytes), disk.model or "Unknown model",
+                status, disk.eligible, disk
+            ])
+        if not disks:
+            self.detail.set_text("No disks were detected.")
+
+    def on_selection_changed(self, selection) -> None:
+        model, iterator = selection.get_selected()
+        self.selected = model[iterator][5] if iterator else None
+        eligible = bool(model[iterator][4]) if iterator else False
+        self.confirm.set_active(False)
+        self.confirm.set_sensitive(eligible)
+        self.next_button.set_sensitive(False)
+        if self.selected:
+            disk = self.selected
+            self.detail.set_text(
+                f"{disk.path} | serial: {disk.serial or 'not reported'} | "
+                f"transport: {disk.transport or 'unknown'} | {disk.reason}"
+            )
+        else:
+            self.detail.set_text("Select an available disk to see its identity.")
+
+    def on_confirm_toggled(self, checkbox) -> None:
+        self.next_button.set_sensitive(bool(checkbox.get_active() and self.selected and self.selected.eligible))
+
+    def on_continue(self, _button) -> None:
+        if not self.selected or not self.selected.eligible or not self.confirm.get_active():
+            return
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            flags=Gtk.DialogFlags.MODAL,
+            message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.OK,
+            text="Disk selection validated",
+        )
+        dialog.format_secondary_text(
+            f"Selected system disk: {self.selected.path}\n"
+            f"Serial: {self.selected.serial or 'not reported'}\n\n"
+            "This development build does not partition or erase disks yet."
+        )
+        dialog.run()
+        dialog.destroy()
+
+
+def main() -> int:
+    window = InstallerWindow()
+    window.connect("destroy", Gtk.main_quit)
+    window.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

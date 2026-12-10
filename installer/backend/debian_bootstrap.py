@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Debian 13 bootstrap and target configuration for the SMBKDV installer.
+"""Debian 13 bootstrap for the SMBKDV installer.
 
-This executor is intentionally not exposed through the live ISO preflight
-socket yet. It accepts a typed, validated configuration and an already
-partitioned target disk. All subprocesses use fixed argv; no shell is used.
+This executor is not exposed through the live ISO socket yet. It accepts a
+validated typed configuration and an already partitioned target disk.
 """
 from __future__ import annotations
 
@@ -15,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from disk_guard import DiskIdentity, DiskSafetyError
-from disk_operations import partition_path, InstallOperationError
+from disk_operations import partition_path
 
 HOSTNAME = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
 USERNAME = re.compile(r"^[a-z_][a-z0-9_-]{0,30}$")
@@ -55,10 +54,16 @@ def validate_target_config(config: TargetConfig) -> None:
         raise BootstrapError("boot mode must be uefi or bios")
 
 
-def _run(run: Callable[..., Any], argv: list[str], *, input_text: str | None = None) -> Any:
+def _run(
+    run: Callable[..., Any],
+    argv: list[str],
+    *,
+    input_text: str | None = None,
+    env: dict[str, str] | None = None,
+) -> Any:
     try:
         return run(
-            argv, input=input_text, text=True, check=True,
+            argv, input=input_text, env=env, text=True, check=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
     except (OSError, subprocess.CalledProcessError) as exc:
@@ -69,8 +74,21 @@ def _run(run: Callable[..., Any], argv: list[str], *, input_text: str | None = N
 def _write(root: Path, relative: str, content: str, mode: int = 0o644) -> None:
     path = root / relative.lstrip("/")
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
     path.write_text(content, encoding="utf-8")
     os.chmod(path, mode)
+
+
+def _host_resolver_config() -> str:
+    try:
+        lines = Path("/etc/resolv.conf").read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise BootstrapError(f"cannot read installer DNS configuration: {exc}") from exc
+    nameservers = [line.strip() for line in lines if line.strip().startswith(("nameserver ", "search ", "options "))]
+    if not any(line.startswith("nameserver ") for line in nameservers):
+        raise BootstrapError("installer has no usable DNS nameserver")
+    return "\n".join(nameservers) + "\n"
 
 
 def bootstrap_debian(
@@ -80,14 +98,8 @@ def bootstrap_debian(
     revalidate: Callable[[], DiskIdentity],
     run: Callable[..., Any] = subprocess.run,
     mount_root: str = "/mnt/smbkdv-target",
-    efi_mode: bool | None = None,
 ) -> None:
-    """Install Debian 13, configure base OS and install GRUB on selected disk.
-
-    Caller must have separately partitioned/formatted the selected disk.
-    Only its partition nodes are mounted. The function always attempts to
-    unmount in reverse order after failure.
-    """
+    """Install Debian 13 and GRUB on the already partitioned selected disk."""
     validate_target_config(config)
     if not callable(revalidate):
         raise TypeError("root-side disk revalidation callback is required")
@@ -104,9 +116,9 @@ def bootstrap_debian(
         if not isinstance(current, DiskIdentity) or current != expected:
             raise DiskSafetyError("selected disk identity changed during Debian installation")
 
-    p1 = partition_path(expected.path, 1)
-    p2 = partition_path(expected.path, 2)
+    p1, p2 = partition_path(expected.path, 1), partition_path(expected.path, 2)
     mounts: list[str] = []
+    primary_error: Exception | None = None
 
     try:
         verify()
@@ -122,12 +134,12 @@ def bootstrap_debian(
 
         verify()
         include = [
-            "linux-image-amd64", "systemd-sysv", "sudo", "openssh-server",
-            "ca-certificates", "curl", "gnupg", "locales",
+            "linux-image-amd64", "systemd-sysv", "systemd-networkd", "sudo",
+            "openssh-server", "ca-certificates", "curl", "gnupg", "locales",
             "keyboard-configuration", "grub-common",
         ]
         if config.boot_mode == "uefi":
-            include.extend(["grub-efi-amd64", "shim-signed", "efibootmgr"])
+            include.extend(["grub-efi-amd64", "shim-signed"])
         else:
             include.append("grub-pc")
         _run(run, [
@@ -136,30 +148,34 @@ def bootstrap_debian(
             "http://deb.debian.org/debian",
         ])
 
-        # Base identity/configuration. Values are validated and written as
-        # files rather than interpolated into shell commands.
         _write(root, "/etc/hostname", config.hostname + "\n")
-        _write(root, "/etc/hosts",
-               "127.0.0.1 localhost\n127.0.1.1 " + config.hostname + "\n")
+        _write(root, "/etc/hosts", "127.0.0.1 localhost\n127.0.1.1 " + config.hostname + "\n")
         _write(root, "/etc/timezone", config.timezone + "\n")
-        _write(root, "/etc/locale.gen",
-               "\n".join(
-                   f"{loc} UTF-8" if loc == config.locale else f"# {loc} UTF-8"
-                   for loc in sorted(SUPPORTED_LOCALES)
-               ) + "\n")
-        _write(root, "/etc/default/locale", f'LANG={config.locale}\n')
-        _write(root, "/etc/default/keyboard",
-               f'XKBLAYOUT="{config.keyboard}"\nBACKSPACE="guess"\n')
+        _write(root, "/etc/locale.gen", "\n".join(
+            f"{loc} UTF-8" if loc == config.locale else f"# {loc} UTF-8"
+            for loc in sorted(SUPPORTED_LOCALES)
+        ) + "\n")
+        _write(root, "/etc/default/locale", f"LANG={config.locale}\n")
+        _write(root, "/etc/default/keyboard", f'XKBLAYOUT="{config.keyboard}"\nBACKSPACE="guess"\n')
 
-        # Use fixed chroot argv and feed account data through stdin to avoid
-        # exposing a password hash in command-line arguments.
+        # Give apt in the chroot working DNS without binding host /etc over it.
+        _write(root, "/etc/resolv.conf", _host_resolver_config())
+
+        # Enable DHCP on wired interfaces on first boot.
+        _write(root, "/etc/systemd/network/20-wired.network",
+               "[Match]\nName=en*\n\n[Network]\nDHCP=yes\n")
+        _write(root, "/etc/systemd/network/21-wired.network",
+               "[Match]\nName=eth*\n\n[Network]\nDHCP=yes\n")
+
         verify()
-        _run(run, ["chroot", str(root), "useradd", "--create-home", "--shell", "/bin/bash", "--groups", "sudo", config.username])
-        _run(run, ["chroot", str(root), "chpasswd", "--encrypted"], input_text=f"{config.username}:{config.password_hash}\n")
+        _run(run, ["chroot", str(root), "useradd", "--create-home", "--shell",
+                   "/bin/bash", "--groups", "sudo", config.username])
+        _run(run, ["chroot", str(root), "chpasswd", "--encrypted"],
+             input_text=f"{config.username}:{config.password_hash}\n")
         _run(run, ["chroot", str(root), "locale-gen", config.locale])
-        _run(run, ["chroot", str(root), "ln", "-sf", f"/usr/share/zoneinfo/{config.timezone}", "/etc/localtime"])
+        _run(run, ["chroot", str(root), "ln", "-sf",
+                   f"/usr/share/zoneinfo/{config.timezone}", "/etc/localtime"])
 
-        # fstab uses UUIDs obtained from the two known target partitions.
         verify()
         root_uuid = _run(run, ["blkid", "-s", "UUID", "-o", "value", p2]).stdout.strip()
         if not root_uuid:
@@ -172,8 +188,8 @@ def bootstrap_debian(
             entries.append(f"UUID={efi_uuid} /boot/efi vfat umask=0077 0 1")
         _write(root, "/etc/fstab", "\n".join(entries) + "\n")
 
-        # Bind only the standard virtual filesystems needed by chroot.
-        for source, target in (("/dev", "dev"), ("/dev/pts", "dev/pts"), ("/proc", "proc"), ("/sys", "sys")):
+        for source, target in (("/dev", "dev"), ("/dev/pts", "dev/pts"),
+                               ("/proc", "proc"), ("/sys", "sys")):
             dest = root / target
             dest.mkdir(parents=True, exist_ok=True)
             verify()
@@ -181,32 +197,49 @@ def bootstrap_debian(
             mounts.append(str(dest))
 
         verify()
-        _run(run, ["chroot", str(root), "apt-get", "update"])
+        noninteractive = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+        _run(run, ["chroot", str(root), "apt-get", "update"], env=noninteractive)
         _run(run, ["chroot", str(root), "apt-get", "install", "-y",
-                   "linux-image-amd64", "systemd-sysv", "sudo",
-                   "openssh-server", "ca-certificates", "curl", "gnupg",
-                   "locales", "keyboard-configuration"])
-        verify()
-        if config.boot_mode == "uefi":
+                   "linux-image-amd64", "systemd-sysv", "systemd-networkd",
+                   "sudo", "openssh-server", "ca-certificates", "curl",
+                   "gnupg", "locales", "keyboard-configuration"], env=noninteractive)
+
+        # Preseed the BIOS boot target so grub-pc cannot ask an interactive question.
+        if config.boot_mode == "bios":
+            _run(run, ["chroot", str(root), "debconf-set-selections"],
+                 input_text=f"grub-pc grub-pc/install_devices multiselect {expected.path}\n"
+                            "grub-pc grub-pc/install_devices_empty boolean false\n")
+            verify()
+            _run(run, ["chroot", str(root), "grub-install", "--target=i386-pc",
+                       "--recheck", expected.path], env=noninteractive)
+        else:
+            verify()
             _run(run, ["chroot", str(root), "grub-install", "--target=x86_64-efi",
                        "--efi-directory=/boot/efi", "--bootloader-id=SMBKDV",
-                       "--recheck"])
-        else:
-            _run(run, ["chroot", str(root), "grub-install", "--target=i386-pc",
-                       "--recheck", expected.path])
+                       "--no-nvram", "--removable", "--recheck"], env=noninteractive)
+
         _run(run, ["chroot", str(root), "update-grub"])
         _run(run, ["chroot", str(root), "systemctl", "enable", "ssh"])
+        _run(run, ["chroot", str(root), "systemctl", "enable", "systemd-networkd"])
         verify()
-    except (BootstrapError, DiskSafetyError):
-        raise
     except Exception as exc:
-        raise BootstrapError(f"Debian installation failed: {exc}") from exc
-    finally:
-        for target in reversed(mounts):
-            try:
-                run(["umount", target], text=True, check=True,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            except Exception:
-                # Preserve the original failure; caller must report a cleanup
-                # warning and keep the installer environment available.
-                pass
+        primary_error = exc
+
+    cleanup_errors: list[str] = []
+    for target in reversed(mounts):
+        try:
+            _run(run, ["umount", target])
+        except Exception as exc:
+            cleanup_errors.append(f"{target}: {exc}")
+
+    if primary_error is not None:
+        if cleanup_errors:
+            message = f"{primary_error}; additionally failed to unmount: " + "; ".join(cleanup_errors)
+            if isinstance(primary_error, DiskSafetyError):
+                raise DiskSafetyError(message) from primary_error
+            raise BootstrapError(message) from primary_error
+        if isinstance(primary_error, (BootstrapError, DiskSafetyError)):
+            raise primary_error
+        raise BootstrapError(f"Debian installation failed: {primary_error}") from primary_error
+    if cleanup_errors:
+        raise BootstrapError("installation completed but cleanup failed to unmount: " + "; ".join(cleanup_errors))

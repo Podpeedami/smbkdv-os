@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+WORK_DIR=${WORK_DIR:-"$ROOT_DIR/.work"}
+OUT_DIR=${OUT_DIR:-"$ROOT_DIR/dist"}
+BASE_URL=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
+ISO_NAME=$(curl -fsSL "$BASE_URL/" | grep -oE 'debian-[0-9.]+-amd64-netinst\.iso' | sort -Vu | tail -n1)
+if [[ -z "$ISO_NAME" ]]; then
+  echo "Could not discover the current Debian amd64 netinst ISO." >&2
+  exit 1
+fi
+
+mkdir -p "$WORK_DIR" "$OUT_DIR"
+cd "$WORK_DIR"
+echo "==> Downloading $ISO_NAME"
+curl -fL --retry 3 "$BASE_URL/$ISO_NAME" -o debian-netinst.iso
+curl -fL --retry 3 "$BASE_URL/SHA512SUMS" -o SHA512SUMS
+grep " $ISO_NAME$" SHA512SUMS | sha512sum -c -
+
+echo "==> Extracting ISO"
+rm -rf iso-root
+mkdir iso-root
+xorriso -osirrox on -indev debian-netinst.iso -extract / iso-root >/dev/null 2>&1
+
+echo "==> Injecting SMBKDV installer payload"
+mkdir -p iso-root/smbkdv
+cp "$ROOT_DIR/installer/preseed.cfg" iso-root/smbkdv/preseed.cfg
+cp "$ROOT_DIR/scripts/install-smbkdv.sh" iso-root/smbkdv/install-smbkdv.sh
+cp "$ROOT_DIR/systemd/smbkdv-firstboot.service" iso-root/smbkdv/smbkdv-firstboot.service
+
+# Keep Debian's original bootloader entries and add unattended preseed parameters.
+if [[ -f iso-root/isolinux/txt.cfg ]]; then
+  sed -i '/^[[:space:]]*append[[:space:]]/ s/$/ auto=true priority=critical preseed/file=\/cdrom\/smbkdv\/preseed.cfg/' iso-root/isolinux/txt.cfg
+else
+  echo "Expected isolinux/txt.cfg was not found in Debian ISO." >&2
+  exit 1
+fi
+if [[ -f iso-root/boot/grub/grub.cfg ]]; then
+  sed -i '/^[[:space:]]*linux[[:space:]]/ s/$/ auto=true priority=critical preseed/file=\/cdrom\/smbkdv\/preseed.cfg/' iso-root/boot/grub/grub.cfg
+else
+  echo "Expected boot/grub/grub.cfg was not found in Debian ISO." >&2
+  exit 1
+fi
+
+OUTPUT="$OUT_DIR/smbkdv-os-debian13-amd64.iso"
+echo "==> Rebuilding hybrid BIOS/UEFI ISO"
+xorriso -indev debian-netinst.iso -outdev "$OUTPUT" \
+  -map iso-root/smbkdv /smbkdv \
+  -map iso-root/isolinux/txt.cfg /isolinux/txt.cfg \
+  -map iso-root/boot/grub/grub.cfg /boot/grub/grub.cfg \
+  -boot_image any replay >/dev/null
+
+echo "==> ISO created"
+sha256sum "$OUTPUT"
+ls -lh "$OUTPUT"

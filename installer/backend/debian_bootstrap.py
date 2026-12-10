@@ -143,7 +143,7 @@ def bootstrap_debian(
         include = [
             "linux-image-amd64", "systemd-sysv", "systemd-networkd", "sudo",
             "openssh-server", "ca-certificates", "curl", "gnupg", "locales",
-            "keyboard-configuration", "grub-common",
+            "keyboard-configuration", "tzdata", "grub-common",
         ]
         # Install the boot-mode-specific GRUB package only after debconf has
         # been preseeded for the exact non-interactive target layout.

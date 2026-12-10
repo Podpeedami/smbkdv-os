@@ -345,7 +345,7 @@ class InstallerWindow(Gtk.Window):
         mode_label = Gtk.Label(label=f"Boot mode: {mode.upper()} (detected automatically)")
         mode_label.set_xalign(0)
         grid.attach(mode_label, 0, 7, 2, 1)
-        notice = Gtk.Label(label="Settings are validated locally. This build cannot install Debian or modify disks.")
+        notice = Gtk.Label(label="The selected system disk will be erased. All other disks are excluded.")
         notice.set_xalign(0)
         notice.set_line_wrap(True)
         grid.attach(notice, 0, 8, 2, 1)
@@ -401,18 +401,117 @@ class InstallerWindow(Gtk.Window):
             f"{part.number}. {part.name}: {part.size_mib or 'remaining'} MiB, {part.filesystem}, {part.mountpoint or '—'}"
             for part in plan.partitions
         )
-        summary = Gtk.MessageDialog(
-            transient_for=self, flags=Gtk.DialogFlags.MODAL, message_type=Gtk.MessageType.INFO,
-            buttons=Gtk.ButtonsType.CLOSE, text="Installation plan validated",
+        confirm = Gtk.Dialog(
+            title="Final destructive confirmation",
+            transient_for=self,
+            flags=Gtk.DialogFlags.MODAL,
         )
-        summary.format_secondary_text(
-            f"Target: {plan.disk_path}\nBoot: {plan.boot_mode.upper()}\n"
-            f"Hostname: {config.hostname}\nUser: {config.username}\nTime zone: {config.timezone}\n\n"
-            f"Planned partitions:\n{parts}\n\n"
-            "Root preflight passed. No disk changes were made; partitioning and Debian installation are not implemented yet."
+        confirm.set_default_size(620, 420)
+        confirm.set_border_width(20)
+        confirm.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        confirm.add_button("ERASE DISK AND INSTALL", Gtk.ResponseType.ACCEPT)
+        area = confirm.get_content_area()
+        details = Gtk.Label(
+            label=(
+                f"Target disk: {plan.disk_path}\n"
+                f"Boot mode: {plan.boot_mode.upper()}\n"
+                f"Hostname: {config.hostname}\nAdministrator: {config.username}\n"
+                f"Time zone: {config.timezone}\n\nPartition plan:\n{parts}\n\n"
+                "All data on this disk will be permanently destroyed. Other disks are excluded."
+            )
         )
-        summary.run()
-        summary.destroy()
+        details.set_xalign(0)
+        details.set_line_wrap(True)
+        area.pack_start(details, True, True, 8)
+        prompt = Gtk.Label(label=f"To authorize installation, type exactly: {disk.path}")
+        prompt.set_xalign(0)
+        area.pack_start(prompt, False, False, 8)
+        typed_path = Gtk.Entry()
+        typed_path.set_placeholder_text(disk.path)
+        area.pack_start(typed_path, False, False, 8)
+        confirm.show_all()
+        response = confirm.run()
+        typed = typed_path.get_text()
+        confirm.destroy()
+        if response != Gtk.ResponseType.ACCEPT:
+            return
+        if typed != disk.path:
+            error = Gtk.MessageDialog(
+                transient_for=self, flags=Gtk.DialogFlags.MODAL,
+                message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE,
+                text="Confirmation does not match the selected disk",
+            )
+            error.run()
+            error.destroy()
+            return
+
+        progress_dialog = Gtk.Dialog(
+            title="Installing SMBKDV OS",
+            transient_for=self,
+            flags=Gtk.DialogFlags.MODAL,
+        )
+        progress_dialog.set_default_size(620, 360)
+        progress_dialog.set_border_width(16)
+        progress_label = Gtk.Label(label="Starting installer...")
+        progress_label.set_xalign(0)
+        progress_dialog.get_content_area().pack_start(progress_label, False, False, 8)
+        progress_view = Gtk.TextView()
+        progress_view.set_editable(False)
+        progress_view.set_cursor_visible(False)
+        progress_scroll = Gtk.ScrolledWindow()
+        progress_scroll.set_vexpand(True)
+        progress_scroll.add(progress_view)
+        progress_dialog.get_content_area().pack_start(progress_scroll, True, True, 8)
+        progress_dialog.connect("delete-event", lambda *_args: True)
+        buffer = progress_view.get_buffer()
+
+        def append_progress(message):
+            end_iter = buffer.get_end_iter()
+            buffer.insert(end_iter, message + "\n")
+            progress_label.set_text(message)
+            return False
+
+        outcome = {"ok": False, "message": "Installer did not return a result."}
+
+        def complete(ok, message):
+            outcome["ok"] = ok
+            outcome["message"] = message
+            progress_label.set_text("Installation completed." if ok else "Installation failed.")
+            progress_dialog.response(Gtk.ResponseType.OK)
+            return False
+
+        def worker():
+            try:
+                result = request_install(
+                    disk, config, typed,
+                    lambda message: GLib.idle_add(append_progress, message),
+                )
+                GLib.idle_add(complete, True, result.get("message", "Installation completed."))
+            except Exception as exc:
+                GLib.idle_add(append_progress, str(exc))
+                GLib.idle_add(complete, False, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+        progress_dialog.show_all()
+        progress_dialog.run()
+        progress_dialog.destroy()
+
+        result_dialog = Gtk.MessageDialog(
+            transient_for=self, flags=Gtk.DialogFlags.MODAL,
+            message_type=Gtk.MessageType.INFO if outcome["ok"] else Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.CLOSE,
+            text="Debian installation completed" if outcome["ok"] else "Installation failed",
+        )
+        result_dialog.format_secondary_text(
+            outcome["message"] + (
+                "\n\nRemove the ISO and reboot into the installed system."
+                if outcome["ok"] else
+                "\n\nThe installer stopped. Review the error before retrying."
+            )
+        )
+        result_dialog.run()
+        result_dialog.destroy()
+
 
 
 def main() -> int:

@@ -14,16 +14,26 @@ command -v xorriso >/dev/null 2>&1 || {
   exit 1
 }
 
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "Run this script as root (for example: sudo $0)." >&2
+  exit 1
+fi
+
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR" "$OUT_DIR"
 cd "$BUILD_DIR"
 
 echo "==> Configuring Debian 13 live system"
 lb config \
+  --mode debian \
   --distribution trixie \
   --architectures amd64 \
   --binary-images iso-hybrid \
   --archive-areas "main contrib non-free-firmware" \
+  --mirror-bootstrap "http://deb.debian.org/debian" \
+  --mirror-chroot "http://deb.debian.org/debian" \
+  --mirror-binary "http://deb.debian.org/debian" \
+  --keyring-packages debian-archive-keyring \
   --bootappend-live "boot=live components username=smbkdv hostname=smbkdv" \
   --debian-installer false
 

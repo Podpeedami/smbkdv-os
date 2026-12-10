@@ -136,13 +136,13 @@ def serve(path: str = SOCKET_PATH) -> None:
 
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(str(socket_path))
-    os.chmod(socket_path, 0o600)
+    os.chmod(socket_path, 0o666)
     server.listen(2)
     try:
         while True:
             connection, _ = server.accept()
             with connection:
-                connection.settimeout(10)
+                connection.settimeout(3600)
                 try:
                     if not _authorized_peer(connection):
                         raise PermissionError("client is not authorized")

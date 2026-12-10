@@ -43,7 +43,7 @@ class DebianBootstrapTests(unittest.TestCase):
         with self.assertRaisesRegex(DiskSafetyError, "identity changed"):
             bootstrap_debian(
                 self.identity, self.config,
-                revalidate=lambda: DiskIdentity(
+                revalidate=lambda **_kwargs: DiskIdentity(
                     path="/dev/sdb", size_bytes=1, model="QEMU HARDDISK",
                     serial="SAFE-SERIAL-001", wwn="", major_minor="8:16"),
                 run=run, mount_root="/tmp/smbkdv-bootstrap-test",

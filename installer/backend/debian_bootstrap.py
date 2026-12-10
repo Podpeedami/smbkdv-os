@@ -140,8 +140,6 @@ def bootstrap_debian(
         ]
         if config.boot_mode == "uefi":
             include.extend(["grub-efi-amd64", "shim-signed"])
-        else:
-            include.append("grub-pc")
         _run(run, [
             "debootstrap", "--arch=amd64", "--variant=minbase",
             "--include=" + ",".join(include), "trixie", str(root),
@@ -204,11 +202,15 @@ def bootstrap_debian(
                    "sudo", "openssh-server", "ca-certificates", "curl",
                    "gnupg", "locales", "keyboard-configuration"], env=noninteractive)
 
-        # Preseed the BIOS boot target so grub-pc cannot ask an interactive question.
         if config.boot_mode == "bios":
+            # grub-pc is deliberately excluded from debootstrap and installed
+            # only after its exact target disk has been preseeded.
             _run(run, ["chroot", str(root), "debconf-set-selections"],
                  input_text=f"grub-pc grub-pc/install_devices multiselect {expected.path}\n"
                             "grub-pc grub-pc/install_devices_empty boolean false\n")
+            verify()
+            _run(run, ["chroot", str(root), "apt-get", "install", "-y", "grub-pc"],
+                 env=noninteractive)
             verify()
             _run(run, ["chroot", str(root), "grub-install", "--target=i386-pc",
                        "--recheck", expected.path], env=noninteractive)

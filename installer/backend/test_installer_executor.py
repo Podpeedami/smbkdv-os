@@ -94,6 +94,42 @@ class InstallerExecutorTests(unittest.TestCase):
             )
         self.assertEqual(calls, [])
 
+
+    def test_identity_change_during_partitioning_stops_before_bootstrap(self):
+        calls = []
+        inventory_calls = 0
+        def changing_inventory(*args):
+            nonlocal inventory_calls
+            if args[0] == "findmnt":
+                if args[-1] == "/":
+                    return "/dev/sda1\\n"
+                raise OSError("no live medium mount in test")
+            if args[0] == "lsblk" and "--inverse" in args:
+                return json.dumps({"blockdevices": [{"path": "/dev/sda", "type": "disk"}]})
+            if args[0] == "lsblk" and "--bytes" in args:
+                inventory_calls += 1
+                selected = {
+                    "name": "sdb", "path": "/dev/sdb", "type": "disk",
+                    "size": 20_000_000_000 if inventory_calls == 1 else 19_000_000_000,
+                    "model": "QEMU HARDDISK", "serial": "SAFE-SERIAL-001",
+                    "wwn": "", "maj:min": "8:16", "rm": False, "ro": False,
+                    "fstype": None, "mountpoints": [None], "children": [],
+                }
+                return json.dumps({"blockdevices": [selected]})
+            raise AssertionError(args)
+        def partitioner(expected, **kwargs):
+            calls.append("partition")
+            kwargs["revalidate"]()
+        def bootstrapper(*args, **kwargs):
+            calls.append("bootstrap")
+        with self.assertRaisesRegex(DiskSafetyError, "capacity changed"):
+            execute_install_request(
+                self.request, inventory_run=changing_inventory,
+                partitioner=partitioner, bootstrapper=bootstrapper,
+            )
+        self.assertEqual(calls, ["partition"])
+        self.assertEqual(inventory_calls, 2)
+
     def test_bootstrap_failure_is_returned_to_caller(self):
         def partitioner(*args, **kwargs):
             pass

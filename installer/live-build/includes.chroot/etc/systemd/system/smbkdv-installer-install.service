@@ -1,0 +1,35 @@
+[Unit]
+Description=SMBKDV destructive Debian installer executor
+After=local-fs.target network-online.target smdkv-installer-preflight.service
+Wants=network-online.target
+Before=graphical.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+RuntimeDirectory=smbkdv-installer
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+WorkingDirectory=/usr/local/lib/smbkdv-installer
+ExecStart=/usr/bin/python3 /usr/local/lib/smbkdv-installer/installer_executor.py
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_CHROOT CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER CAP_SETUID CAP_SETGID CAP_MKNOD CAP_FSETID
+PrivateTmp=true
+PrivateDevices=no
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=false
+ProtectKernelModules=false
+ProtectControlGroups=true
+ReadWritePaths=/dev /mnt /run/smbkdv-installer
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

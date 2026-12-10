@@ -87,6 +87,8 @@ def partition_and_format(
         )
     if not WHOLE_DISK.fullmatch(expected.path):
         raise InstallOperationError("target must be a supported whole disk")
+    if expected.size_bytes < 16 * 1024**3:
+        raise InstallOperationError("system disk must be at least 16 GiB")
     if boot_mode not in ("uefi", "bios"):
         raise InstallOperationError("unsupported boot mode")
     if not callable(revalidate):

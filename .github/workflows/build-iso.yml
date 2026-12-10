@@ -25,6 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Compile installer Python modules
+        run: |
+          python3 -m py_compile installer/gui/*.py installer/backend/*.py
       - name: Test GTK installer disk inventory
         run: |
           python3 -m unittest discover -s installer/gui -p 'test_*.py'

@@ -28,13 +28,13 @@ The installer is divided into three trust boundaries:
 
 1. GTK frontend: gathers settings, displays the disk identity and plan, and reports progress. It does not run shell commands as root.
 2. Unprivileged planner: validates settings and produces a typed, reviewable UEFI or BIOS installation plan. It does not modify block devices.
-3. Narrow privileged executor: a future root-owned local service accepts only a strict request schema, re-reads live block-device inventory, validates the selected disk identity again, and executes an allowlisted sequence. It must not expose arbitrary command execution.
+3. Narrow privileged executor: a separate root-owned local service accepts only a strict typed install request, checks Unix peer credentials, re-reads live block-device inventory, validates the selected disk identity before each stage, and executes an allowlisted sequence. It does not accept arbitrary commands.
 
 The selected disk identity includes its canonical device path, capacity, model, serial/WWN, and major:minor number. Any mismatch, missing stable identity, mounted descendant, active swap, removable/read-only flag, active holder, or overlap with the running live system must stop installation. The live medium and all non-selected disks are always excluded.
 
 UEFI installs use GPT, an EFI System Partition, and an ext4 root partition. BIOS installs use GPT with a BIOS boot partition and an ext4 root partition. The executor must detect the actual boot mode and reject a plan that does not match it. No swap partition is created by default.
 
-The installation pipeline will use debootstrap to create Debian 13, install the kernel and initramfs, configure locale/timezone/keyboard/network/user accounts, install GRUB for the active boot mode, then provision Docker and SMBKDV services. Secrets are generated on the target and are never embedded in the ISO or logged.
+The installation pipeline uses debootstrap to create Debian 13, install the kernel and initramfs, configure locale/timezone/keyboard/network/user accounts, install GRUB for the active boot mode, and enable a first-boot systemd unit. That unit installs Docker, the host disk agent, and SMB Manager after network-online. The integrated path remains experimental until disposable BIOS/UEFI VM and second-disk preservation tests pass. Secrets are generated on the target and are never embedded in the ISO or logged.
 
 ## Host responsibilities
 

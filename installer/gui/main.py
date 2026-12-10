@@ -24,7 +24,7 @@ except (ImportError, ValueError) as exc:
 
 from disk_inventory import Disk, inventory
 
-BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
+BACKEND_DIR = Path(__file__).resolve().parent / "backend"
 sys.path.insert(0, str(BACKEND_DIR))
 from install_plan import InstallConfig, InstallPlanError, build_plan
 

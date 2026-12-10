@@ -89,6 +89,39 @@ class DebianBootstrapTests(unittest.TestCase):
         self.assertTrue(any("DEBIAN_FRONTEND" in str(kwargs.get("env")) for _, kwargs in calls))
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-uefi-success/dev/pts"], commands)
 
+
+    def test_bios_preseeds_before_installing_grub_pc(self):
+        config = TargetConfig(
+            hostname="smbkdv", username="admin", timezone="Europe/Berlin",
+            password_hash=self.config.password_hash, locale="en_US.UTF-8",
+            keyboard="us", boot_mode="bios",
+        )
+        calls = []
+        def run(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if argv[0] == "blkid":
+                return SimpleNamespace(stdout="root-uuid\\n", stderr="")
+            return SimpleNamespace(stdout="", stderr="")
+        bootstrap_debian(
+            self.identity, config, revalidate=lambda: self.identity,
+            run=run, mount_root="/tmp/smbkdv-bootstrap-bios-success",
+        )
+        commands = [entry[0] for entry in calls]
+        debootstrap = next(cmd for cmd in commands if cmd[0] == "debootstrap")
+        self.assertNotIn("grub-pc", debootstrap)
+        preseed = next(i for i, cmd in enumerate(commands)
+                       if cmd[:3] == ["chroot", "/tmp/smbkdv-bootstrap-bios-success", "debconf-set-selections"])
+        install = next(i for i, cmd in enumerate(commands)
+                       if cmd[:5] == ["chroot", "/tmp/smbkdv-bootstrap-bios-success", "apt-get", "install", "-y"]
+                       and "grub-pc" in cmd)
+        grub = next(i for i, cmd in enumerate(commands)
+                    if cmd[:3] == ["chroot", "/tmp/smbkdv-bootstrap-bios-success", "grub-install"])
+        self.assertLess(preseed, install)
+        self.assertLess(install, grub)
+        self.assertIn("grub-pc grub-pc/install_devices multiselect /dev/sdb",
+                      calls[preseed][1]["input"])
+        self.assertIn("/dev/sdb", commands[grub][-1])
+
     def test_bios_does_not_mount_efi_partition(self):
         config = TargetConfig(
             hostname="smbkdv", username="admin", timezone="Europe/Berlin",

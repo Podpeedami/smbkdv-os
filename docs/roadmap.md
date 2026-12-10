@@ -26,13 +26,13 @@
 - [x] Add backend safety tests using mocked block-device inventory; CI never runs destructive disk commands.
 - [x] Implement a root-owned Unix-socket service with a strict, read-only preflight request schema and peer credential checks.
 - [x] Connect the GTK configuration review to root-side disk identity revalidation; reject requests when the service is unavailable.
-- [ ] Revalidate the selected disk identity immediately before every destructive stage.
+- [x] Define a non-executing staged-install contract requiring explicit destructive confirmation and fresh disk identity validation before every stage.\n- [ ] Connect the staged contract to a narrowly allowlisted root executor; no destructive stage runner is implemented yet.
 - [ ] Implement GPT/EFI or BIOS boot partitioning and ext4 creation on the selected disk only.
 - [ ] Install Debian 13 with debootstrap, kernel, initramfs, users, locale, network, and GRUB.
 - [ ] Make installation stages idempotent where possible and record durable progress for recovery.
 - [ ] Keep all additional disks and the live installer medium excluded from the target plan.
 
-The current implementation validates settings, asks a root-owned local service to revalidate the selected disk, and describes an installation plan. The service exposes only a read-only preflight operation; it does not partition, format, mount, or write to any block device. Immediate revalidation before each destructive stage and the installation executor are still outstanding. A future executor must be separately reviewed and tested in disposable VMs before it is enabled in the ISO.
+The current implementation validates settings, asks a root-owned local service to revalidate the selected disk, and describes an installation plan. A pure staged-execution contract now requires explicit destructive confirmation and revalidates the complete disk identity before every stage. It accepts only injected callbacks and typed stage names; it contains no command runner and performs no partitioning, formatting, mounting, or filesystem writes. The root service still exposes only read-only preflight. A narrowly allowlisted executor must be implemented and separately reviewed and tested in disposable VMs before it is enabled in the ISO.
 
 ## Milestone 4 — host provisioning
 

@@ -16,7 +16,7 @@ cd "$WORK_DIR"
 echo "==> Downloading $ISO_NAME"
 curl -fL --retry 3 "$BASE_URL/$ISO_NAME" -o debian-netinst.iso
 curl -fL --retry 3 "$BASE_URL/SHA512SUMS" -o SHA512SUMS
-grep " $ISO_NAME$" SHA512SUMS | sha512sum -c -
+grep " $ISO_NAME$" SHA512SUMS | sed "s#  $ISO_NAME$#  debian-netinst.iso#" | sha512sum -c -
 
 echo "==> Extracting ISO"
 rm -rf iso-root

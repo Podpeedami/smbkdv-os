@@ -21,10 +21,10 @@ class InstallConfig:
     hostname: str
     username: str
     timezone: str
+    user_password_hash: str
     locale: str = "en_US.UTF-8"
     keyboard: str = "us"
     boot_mode: Literal["uefi", "bios"] = "uefi"
-    root_password_hash: str = ""
     admin_token: str = ""
 
 
@@ -50,6 +50,8 @@ class InstallPlan:
 _HOSTNAME = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
 _USERNAME = re.compile(r"^[a-z_][a-z0-9_-]{0,30}$")
 _TIMEZONE = re.compile(r"^[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*$")
+_CRYPT_HASH = re.compile(r"^\$(?:y|gy|2[aby]|5|6)\$[^\s:]{10,}$")
+_WHOLE_DISK = re.compile(r"^/dev/(?:sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+)$")
 
 
 def validate_config(config: InstallConfig) -> None:
@@ -57,7 +59,11 @@ def validate_config(config: InstallConfig) -> None:
         raise InstallPlanError("hostname must be a valid RFC-style host label")
     if not _USERNAME.fullmatch(config.username):
         raise InstallPlanError("username must be a valid lowercase Linux account name")
-    if not _TIMEZONE.fullmatch(config.timezone) or config.timezone.startswith("/") or ".." in config.timezone.split("/"):
+    if (
+        not _TIMEZONE.fullmatch(config.timezone)
+        or config.timezone.startswith("/")
+        or ".." in config.timezone.split("/")
+    ):
         raise InstallPlanError("timezone must be a relative IANA timezone name")
     if config.boot_mode not in ("uefi", "bios"):
         raise InstallPlanError("boot mode must be uefi or bios")
@@ -65,8 +71,8 @@ def validate_config(config: InstallConfig) -> None:
         raise InstallPlanError("locale is not in the supported locale list")
     if config.keyboard not in ("us", "de", "ru"):
         raise InstallPlanError("keyboard layout is not supported")
-    if config.root_password_hash and not config.root_password_hash.startswith("$"):
-        raise InstallPlanError("password must be supplied as a crypt hash, never plaintext")
+    if not _CRYPT_HASH.fullmatch(config.user_password_hash):
+        raise InstallPlanError("user password must be supplied as a supported crypt hash, never plaintext")
     if config.admin_token and len(config.admin_token) < 32:
         raise InstallPlanError("admin token must contain at least 32 characters")
 
@@ -74,8 +80,8 @@ def validate_config(config: InstallConfig) -> None:
 def build_plan(disk_path: str, config: InstallConfig) -> InstallPlan:
     """Return a reviewable plan; caller must independently revalidate the disk."""
     validate_config(config)
-    if not re.fullmatch(r"/dev/[A-Za-z0-9._/-]+", disk_path) or disk_path.count("/") != 2:
-        raise InstallPlanError("target must be an explicit whole-disk device path")
+    if not _WHOLE_DISK.fullmatch(disk_path):
+        raise InstallPlanError("target must be a supported whole-disk device path")
 
     if config.boot_mode == "uefi":
         partitions = (

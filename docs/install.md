@@ -41,7 +41,7 @@ The SMB Manager web interface is exposed on port **8082**. The generated admin t
 - The VM boots from the installed disk in both SeaBIOS and OVMF/UEFI configurations.
 - The administrator can log in locally and over SSH.
 - The first-boot service completes and does not rerun after its success marker is created.
-- The SMB Manager container is healthy and reachable on port 8082.
+- The SMB Manager container is running and reachable on port 8082.
 - The host disk-agent socket exists and its service is active.
 - The second attached data disk retains its original partition table, filesystem signatures, UUIDs, and contents.
 - Reboot restores the agent socket and application services.

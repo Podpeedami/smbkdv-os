@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Fail-closed preflight checks for the future destructive installer backend.
+
+This module deliberately performs no partitioning, formatting, mounting, or
+filesystem writes. It captures a disk identity and revalidates it immediately
+before a later installation stage is allowed to proceed.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+from dataclasses import dataclass
+from typing import Any, Callable
+
+
+class DiskSafetyError(RuntimeError):
+    """Raised when a target cannot be proven safe for installation."""
+
+
+@dataclass(frozen=True)
+class DiskIdentity:
+    path: str
+    size_bytes: int
+    model: str
+    serial: str
+    wwn: str
+    major_minor: str
+
+    @classmethod
+    def from_node(cls, node: dict[str, Any]) -> "DiskIdentity":
+        return cls(
+            path=str(node.get("path") or ""),
+            size_bytes=int(node.get("size") or 0),
+            model=str(node.get("model") or "").strip(),
+            serial=str(node.get("serial") or "").strip(),
+            wwn=str(node.get("wwn") or "").strip(),
+            major_minor=str(node.get("maj:min") or "").strip(),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "size_bytes": self.size_bytes,
+            "model": self.model,
+            "serial": self.serial,
+            "wwn": self.wwn,
+            "major_minor": self.major_minor,
+        }
+
+
+def _walk(node: dict[str, Any]):
+    yield node
+    for child in node.get("children") or []:
+        yield from _walk(child)
+
+
+def _root_disk_paths(run: Callable[..., str]) -> set[str]:
+    try:
+        source = run("findmnt", "--noheadings", "--output", "SOURCE", "/").strip()
+        if not source:
+            raise DiskSafetyError("cannot identify the running root filesystem")
+        raw = json.loads(run(
+            "lsblk", "--json", "--inverse", "--paths", "--output", "PATH,TYPE", source
+        ))
+    except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as exc:
+        raise DiskSafetyError(f"cannot determine disks backing the running system: {exc}") from exc
+
+    result: set[str] = set()
+
+    def visit(node: dict[str, Any]) -> None:
+        if node.get("type") == "disk" and node.get("path"):
+            result.add(str(node["path"]))
+        for child in node.get("children") or []:
+            visit(child)
+
+    for node in raw.get("blockdevices") or []:
+        visit(node)
+    if not result:
+        raise DiskSafetyError("root filesystem backing disk could not be proven")
+    return result
+
+
+def _load_inventory(run: Callable[..., str]) -> list[dict[str, Any]]:
+    try:
+        raw = run(
+            "lsblk", "--json", "--bytes", "--paths",
+            "--output",
+            "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,TRAN,RM,RO,MAJ:MIN,FSTYPE,MOUNTPOINTS",
+        )
+        return json.loads(raw).get("blockdevices") or []
+    except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as exc:
+        raise DiskSafetyError(f"cannot read block-device inventory: {exc}") from exc
+
+
+def _holders(path: str) -> list[str]:
+    name = path.rsplit("/", 1)[-1]
+    try:
+        import os
+        return sorted(os.listdir(f"/sys/class/block/{name}/holders"))
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise DiskSafetyError(f"cannot inspect holders for {path}: {exc}") from exc
+
+
+def validate_target(
+    expected: DiskIdentity,
+    *,
+    run: Callable[..., str] | None = None,
+    root_disks: set[str] | None = None,
+    holders: Callable[[str], list[str]] = _holders,
+) -> DiskIdentity:
+    """Re-read live inventory and fail closed unless identity and safety match."""
+    if run is None:
+        def run(*args: str) -> str:
+            return subprocess.check_output(args, text=True, stderr=subprocess.PIPE)
+
+    if not expected.path.startswith("/dev/") or expected.path in ("/dev", "/dev/null"):
+        raise DiskSafetyError("invalid target device path")
+
+    current_roots = root_disks if root_disks is not None else _root_disk_paths(run)
+    if expected.path in current_roots:
+        raise DiskSafetyError("target contains the currently running system")
+
+    nodes = _load_inventory(run)
+    matches = [
+        node for node in nodes
+        if node.get("type") == "disk" and node.get("path") == expected.path
+    ]
+    if len(matches) != 1:
+        raise DiskSafetyError("selected whole disk is missing or ambiguous")
+
+    node = matches[0]
+    current = DiskIdentity.from_node(node)
+    if current.size_bytes <= 0 or current.size_bytes != expected.size_bytes:
+        raise DiskSafetyError("disk capacity changed since selection")
+    if not current.major_minor or current.major_minor != expected.major_minor:
+        raise DiskSafetyError("disk device identity (major:minor) changed")
+    if current.model != expected.model:
+        raise DiskSafetyError("disk model changed since selection")
+    if current.serial != expected.serial or current.wwn != expected.wwn:
+        raise DiskSafetyError("disk serial/WWN changed since selection")
+    if not (current.serial or current.wwn):
+        raise DiskSafetyError("disk has no stable serial or WWN; refusing destructive installation")
+    if bool(node.get("rm")):
+        raise DiskSafetyError("removable disks are not supported as system targets")
+    if bool(node.get("ro")):
+        raise DiskSafetyError("target disk is read-only")
+
+    descendants = list(_walk(node))
+    if any(
+        item.get("mountpoints") and any(point for point in item["mountpoints"])
+        or item.get("mountpoint")
+        for item in descendants
+    ):
+        raise DiskSafetyError("target disk or one of its partitions is mounted")
+    if any(str(item.get("fstype") or "").lower() == "swap" for item in descendants):
+        raise DiskSafetyError("target disk contains active or configured swap")
+    if holders(expected.path):
+        raise DiskSafetyError("target disk has active device holders")
+
+    return current

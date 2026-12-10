@@ -26,7 +26,8 @@
 - [x] Add backend safety tests using mocked block-device inventory; CI never runs destructive disk commands.
 - [x] Implement a root-owned Unix-socket service with a strict, read-only preflight request schema and peer credential checks.
 - [x] Connect the GTK configuration review to root-side disk identity revalidation; reject requests when the service is unavailable.
-- [x] Define a non-executing staged-install contract requiring explicit destructive confirmation and fresh disk identity validation before every stage.\n- [ ] Connect the staged contract to a narrowly allowlisted root executor; no destructive stage runner is implemented yet.
+- [x] Define a non-executing staged-install contract requiring explicit destructive confirmation and fresh disk identity validation before every stage.
+- [ ] Connect the staged contract to a narrowly allowlisted root executor; no destructive stage runner is implemented yet.
 - [ ] Implement GPT/EFI or BIOS boot partitioning and ext4 creation on the selected disk only.
 - [ ] Install Debian 13 with debootstrap, kernel, initramfs, users, locale, network, and GRUB.
 - [ ] Make installation stages idempotent where possible and record durable progress for recovery.

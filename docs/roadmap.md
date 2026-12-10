@@ -5,17 +5,20 @@
 - [x] Add the GTK disk-selection frontend and read-only inventory.
 - [x] Add a Debian Live build configuration for amd64.
 - [x] Start the SMBKDV GTK interface automatically after live boot.
-- [ ] Build the live ISO in CI and validate BIOS/UEFI boot in Proxmox.
+- [x] Build the live ISO in CI and validate GTK boot in Proxmox.
 - [ ] Verify the installer media and all non-selected disks remain untouched.
 
 ## Milestone 2 — installation backend
 
-- [ ] Define and test a disk identity token (device path plus stable hardware identity and capacity).
-- [ ] Revalidate the selected disk in a privileged backend immediately before use.
-- [ ] Add explicit destructive confirmation in the GUI.
+- [x] Define and test a disk identity token (device path, major:minor, stable serial/WWN, model, and capacity).
+- [x] Add a fail-closed preflight library that re-reads inventory and rejects root, mounted, swap, removable, read-only, or held devices.
+- [x] Add backend safety tests using mocked block-device inventory; CI never runs destructive disk commands.
+- [ ] Run preflight from a privileged, narrowly scoped installer service immediately before use.
+- [ ] Connect GUI confirmation to the backend and require an explicit destructive acknowledgement.
 - [ ] Implement GPT/EFI and root filesystem creation only on the confirmed system disk.
 - [ ] Install Debian 13 with debootstrap, kernel, initramfs, and GRUB for the boot mode.
-- [ ] Add backend tests with mocked block-device commands; never run destructive tests on CI disks.
+
+The current backend milestone is preflight-only. It does not partition, format, mount, or write to any block device.
 
 ## Milestone 3 — host provisioning
 

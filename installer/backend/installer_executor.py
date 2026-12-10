@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import socket
 import subprocess
+from pathlib import Path
 from typing import Any, Callable
 
 from disk_guard import DiskIdentity, DiskSafetyError, validate_target
@@ -61,6 +62,7 @@ def execute_install_request(
     progress: Callable[[str, str], None] | None = None,
     partitioner: Callable[..., Any] = partition_and_format,
     bootstrapper: Callable[..., Any] = bootstrap_debian,
+    boot_mode_detector: Callable[[], str] | None = None,
 ) -> dict[str, Any]:
     """Validate and execute a single explicit installation request."""
     if not isinstance(payload, dict) or set(payload) != TOP_LEVEL_FIELDS:
@@ -74,6 +76,10 @@ def execute_install_request(
         raise InstallRequestError("confirmation must exactly match the selected target device path")
     if config.boot_mode not in ("uefi", "bios"):
         raise InstallRequestError("unsupported boot mode")
+    if boot_mode_detector is None:
+        boot_mode_detector = lambda: "uefi" if Path("/sys/firmware/efi").is_dir() else "bios"
+    if config.boot_mode != boot_mode_detector():
+        raise InstallRequestError("selected boot mode does not match the firmware mode of the running installer")
 
     if inventory_run is None:
         def inventory_run(*args: str) -> str:

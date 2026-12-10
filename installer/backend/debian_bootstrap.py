@@ -95,7 +95,7 @@ def bootstrap_debian(
     expected: DiskIdentity,
     config: TargetConfig,
     *,
-    revalidate: Callable[[], DiskIdentity],
+    revalidate: Callable[..., DiskIdentity],
     run: Callable[..., Any] = subprocess.run,
     mount_root: str = "/mnt/smbkdv-target",
     provisioning_dir: str = "/opt/smbkdv-installer/provisioning",
@@ -111,11 +111,6 @@ def bootstrap_debian(
     if root.exists() and any(root.iterdir()):
         raise BootstrapError("target mount directory is not empty")
     root.mkdir(parents=True, exist_ok=True)
-
-    def verify() -> None:
-        current = revalidate()
-        if not isinstance(current, DiskIdentity) or current != expected:
-            raise DiskSafetyError("selected disk identity changed during Debian installation")
 
     p1, p2 = partition_path(expected.path, 1), partition_path(expected.path, 2)
     mounts: list[str] = []

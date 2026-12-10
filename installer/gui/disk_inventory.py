@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Read-only block-device inventory for the SMBKDV graphical installer."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from dataclasses import dataclass, asdict
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Disk:
+    path: str
+    name: str
+    size_bytes: int
+    model: str
+    serial: str
+    transport: str
+    removable: bool
+    read_only: bool
+    system: bool
+    mounted: bool
+    has_swap: bool
+    eligible: bool
+    reason: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _run(*args: str) -> str:
+    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL).strip()
+
+
+def _root_disks() -> set[str]:
+    """Return physical whole-disk paths backing the current root filesystem."""
+    try:
+        source = _run("findmnt", "--noheadings", "--output", "SOURCE", "/")
+        rows = json.loads(_run("lsblk", "--json", "--inverse", "--paths",
+                               "--output", "PATH,TYPE", source)).get("blockdevices", [])
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+        return set()
+
+    result: set[str] = set()
+
+    def visit(node: dict[str, Any]) -> None:
+        if node.get("type") == "disk" and node.get("path"):
+            result.add(node["path"])
+        for child in node.get("children") or []:
+            visit(child)
+
+    for row in rows:
+        visit(row)
+    return result
+
+
+def inventory() -> list[Disk]:
+    """List whole disks and explain why a disk is not a safe install target."""
+    raw = json.loads(_run(
+        "lsblk", "--json", "--bytes", "--paths",
+        "--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,FSTYPE,MOUNTPOINTS"
+    ))
+    system_disks = _root_disks()
+    disks: list[Disk] = []
+
+    def walk(node: dict[str, Any]) -> None:
+        children = node.get("children") or []
+        if node.get("type") == "disk":
+            descendants = [node]
+
+            def collect(item: dict[str, Any]) -> None:
+                for child in item.get("children") or []:
+                    descendants.append(child)
+                    collect(child)
+
+            collect(node)
+            mounted = any(
+                bool(item.get("mountpoints")) or bool(item.get("mountpoint"))
+                for item in descendants
+            )
+            has_swap = any(
+                str(item.get("fstype") or "").lower() == "swap"
+                for item in descendants
+            )
+            path = str(node.get("path") or node.get("name") or "")
+            system = path in system_disks
+            removable = bool(node.get("rm"))
+            read_only = bool(node.get("ro"))
+            reasons = []
+            if not path:
+                reasons.append("device path unavailable")
+            if system:
+                reasons.append("contains the running system")
+            if mounted:
+                reasons.append("has mounted filesystems")
+            if has_swap:
+                reasons.append("contains active or configured swap")
+            if removable:
+                reasons.append("removable media is not supported")
+            if read_only:
+                reasons.append("device is read-only")
+            eligible = not reasons
+            disks.append(Disk(
+                path=path,
+                name=str(node.get("name") or ""),
+                size_bytes=int(node.get("size") or 0),
+                model=str(node.get("model") or "").strip(),
+                serial=str(node.get("serial") or "").strip(),
+                transport=str(node.get("tran") or "").strip(),
+                removable=removable,
+                read_only=read_only,
+                system=system,
+                mounted=mounted,
+                has_swap=has_swap,
+                eligible=eligible,
+                reason="; ".join(reasons) if reasons else "available",
+            ))
+        for child in children:
+            walk(child)
+
+    for item in raw.get("blockdevices", []):
+        walk(item)
+    return disks
+
+
+if __name__ == "__main__":
+    print(json.dumps([disk.to_dict() for disk in inventory()], indent=2))

@@ -12,12 +12,13 @@ import sys
 import subprocess
 import json
 import socket
+import threading
 from pathlib import Path
 
 try:
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk
+    from gi.repository import Gtk, GLib
 except (ImportError, ValueError) as exc:
     raise SystemExit(
         "GTK 3 introspection bindings are required. "
@@ -31,6 +32,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 from install_plan import InstallConfig, InstallPlanError, build_plan
 
 PREFLIGHT_SOCKET = "/run/smbkdv-installer/installer.sock"
+INSTALL_SOCKET = "/run/smbkdv-installer/install.sock"
 
 
 def request_disk_preflight(disk: Disk) -> dict:

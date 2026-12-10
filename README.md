@@ -44,3 +44,7 @@ The installer is destructive only after explicit exact-path confirmation and roo
 - `scripts/` — first-boot and post-install setup
 - `systemd/` — host-side service units
 - `.github/workflows/` — CI build and test workflow
+
+## Installation guide
+
+See [docs/install.md](docs/install.md) for the experimental installer workflow and the required Proxmox BIOS/UEFI acceptance checks.

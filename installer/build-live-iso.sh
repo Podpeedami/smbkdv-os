@@ -44,7 +44,7 @@ mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer/backen
 cp "$ROOT_DIR/installer/live-build/package-lists/smbkdv.list.chroot" config/package-lists/
 cp -a "$ROOT_DIR/installer/gui/." config/includes.chroot/opt/smbkdv-installer/
 cp -a "$ROOT_DIR/installer/backend/install_plan.py" config/includes.chroot/opt/smbkdv-installer/backend/
-cp -a "$ROOT_DIR/installer/backend/disk_guard.py" "$ROOT_DIR/installer/backend/installer_service.py" config/includes.chroot/usr/local/lib/smbkdv-installer/
+cp -a "$ROOT_DIR/installer/backend/disk_guard.py" "$ROOT_DIR/installer/backend/installer_service.py" "$ROOT_DIR/installer/backend/disk_operations.py" "$ROOT_DIR/installer/backend/debian_bootstrap.py" config/includes.chroot/usr/local/lib/smbkdv-installer/
 ln -sfn ../smbkdv-installer-preflight.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-preflight.service
 cp -a "$ROOT_DIR/installer/live-build/includes.chroot/." config/includes.chroot/
 chmod 0755 config/includes.chroot/usr/local/bin/smbkdv-installer

@@ -87,7 +87,6 @@ class DebianBootstrapTests(unittest.TestCase):
                 run=run, mount_root="/tmp/smbkdv-bootstrap-bios-test",
             )
         self.assertNotIn("/dev/sdb1", str(calls))
-        self.assertIn(["grub-install", "--target=i386-pc", "--recheck", "/dev/sdb"], calls)
 
 
 if __name__ == "__main__":

@@ -187,7 +187,9 @@ def validate_target(
         raise DiskSafetyError("target disk or one of its partitions is mounted")
     if any(str(item.get("fstype") or "").lower() == "swap" for item in descendants):
         raise DiskSafetyError("target disk contains active or configured swap")
-    if holders(expected.path):
-        raise DiskSafetyError("target disk has active device holders")
+    for item in descendants:
+        device_path = str(item.get("path") or "")
+        if device_path and holders(device_path):
+            raise DiskSafetyError("target disk or one of its partitions has active device holders")
 
     return current

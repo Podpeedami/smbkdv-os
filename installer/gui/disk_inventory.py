@@ -24,6 +24,8 @@ class Disk:
     has_swap: bool
     eligible: bool
     reason: str
+    wwn: str = ""
+    major_minor: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -59,7 +61,7 @@ def inventory() -> list[Disk]:
     """List whole disks and explain why a disk is not a safe install target."""
     raw = json.loads(_run(
         "lsblk", "--json", "--bytes", "--paths",
-        "--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,FSTYPE,MOUNTPOINTS"
+        "--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,TRAN,RM,RO,MAJ:MIN,FSTYPE,MOUNTPOINTS"
     ))
     system_disks = _root_disks()
     disks: list[Disk] = []
@@ -115,6 +117,8 @@ def inventory() -> list[Disk]:
                 has_swap=has_swap,
                 eligible=eligible,
                 reason="; ".join(reasons) if reasons else "available",
+                wwn=str(node.get("wwn") or "").strip(),
+                major_minor=str(node.get("maj:min") or "").strip(),
             ))
         for child in children:
             walk(child)

@@ -68,6 +68,26 @@ class DebianBootstrapTests(unittest.TestCase):
         self.assertNotIn("/dev/sda", str(commands))
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test/boot/efi"], commands)
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test"], commands)
+        self.assertTrue(any("systemd-networkd" in arg for cmd in commands for arg in cmd))
+
+    def test_successful_uefi_setup_installs_removable_grub_and_enables_dhcp(self):
+        calls = []
+        def run(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if argv[0] == "blkid":
+                return SimpleNamespace(stdout="uuid-value\\n", stderr="")
+            return SimpleNamespace(stdout="", stderr="")
+        bootstrap_debian(
+            self.identity, self.config, revalidate=lambda: self.identity,
+            run=run, mount_root="/tmp/smbkdv-bootstrap-uefi-success",
+        )
+        commands = [entry[0] for entry in calls]
+        grub = next(cmd for cmd in commands if cmd[:3] == ["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "grub-install"])
+        self.assertIn("--no-nvram", grub)
+        self.assertIn("--removable", grub)
+        self.assertIn(["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "systemctl", "enable", "systemd-networkd"], commands)
+        self.assertTrue(any("DEBIAN_FRONTEND" in str(kwargs.get("env")) for _, kwargs in calls))
+        self.assertIn(["umount", "/tmp/smbkdv-bootstrap-uefi-success/dev/pts"], commands)
 
     def test_bios_does_not_mount_efi_partition(self):
         config = TargetConfig(

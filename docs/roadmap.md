@@ -8,19 +8,30 @@
 - [x] Build the live ISO in CI and validate GTK boot in Proxmox.
 - [ ] Verify the installer media and all non-selected disks remain untouched.
 
-## Milestone 2 — installation backend
+## Milestone 2 — installer UX and planning
+
+- [x] Add a disk review screen after Continue.
+- [x] Define validated hostname, account, timezone, locale, keyboard, and boot-mode configuration.
+- [x] Generate explicit UEFI/GPT or BIOS/GPT partition plans without executing disk commands.
+- [x] Unit-test configuration validation and both boot-mode plans.
+- [ ] Add GTK configuration pages and a final destructive-operation review.
+- [ ] Add a visible progress log and structured error/recovery screen.
+
+## Milestone 3 — privileged installation backend
 
 - [x] Define and test a disk identity token (device path, major:minor, stable serial/WWN, model, and capacity).
 - [x] Add a fail-closed preflight library that re-reads inventory and rejects root, mounted, swap, removable, read-only, or held devices.
 - [x] Add backend safety tests using mocked block-device inventory; CI never runs destructive disk commands.
-- [ ] Run preflight from a privileged, narrowly scoped installer service immediately before use.
-- [ ] Connect GUI confirmation to the backend and require an explicit destructive acknowledgement.
-- [ ] Implement GPT/EFI and root filesystem creation only on the confirmed system disk.
-- [ ] Install Debian 13 with debootstrap, kernel, initramfs, and GRUB for the boot mode.
+- [ ] Implement a narrow root-owned Unix-socket service with an allowlisted request schema.
+- [ ] Revalidate the selected disk identity immediately before every destructive stage.
+- [ ] Implement GPT/EFI or BIOS boot partitioning and ext4 creation on the selected disk only.
+- [ ] Install Debian 13 with debootstrap, kernel, initramfs, users, locale, network, and GRUB.
+- [ ] Make installation stages idempotent where possible and record durable progress for recovery.
+- [ ] Keep all additional disks and the live installer medium excluded from the target plan.
 
-The current backend milestone is preflight-only. It does not partition, format, mount, or write to any block device.
+The current implementation only validates and describes an installation plan. It does not partition, format, mount, or write to any block device. A future executor must be separately reviewed and tested in disposable VMs before it is enabled in the ISO.
 
-## Milestone 3 — host provisioning
+## Milestone 4 — host provisioning
 
 - [ ] Install Docker Engine from the official Debian Docker repository.
 - [ ] Create persistent application and Samba directories.
@@ -30,16 +41,18 @@ The current backend milestone is preflight-only. It does not partition, format, 
 - [ ] Deploy a tested, pinned SMB Manager image.
 - [ ] Verify health and authenticated disk inventory API.
 
-## Milestone 4 — clean VM validation
+## Milestone 5 — clean VM validation
 
-- [ ] Install into a disposable Proxmox VM.
+- [ ] Install into a disposable Proxmox VM using BIOS.
+- [ ] Install into a disposable Proxmox VM using UEFI.
 - [ ] Confirm only the explicitly selected OS disk is modified.
 - [ ] Confirm a second attached data disk is unchanged during install and first boot.
 - [ ] Verify web UI, SMB operations, and disk inventory.
 - [ ] Prepare a disposable data disk through the UI and verify host/container mount visibility.
 - [ ] Reboot and verify managed mount restoration and socket persistence.
+- [ ] Test interrupted installation and recovery behavior.
 
-## Milestone 5 — release
+## Milestone 6 — release
 
 - [ ] Add version tags and release notes.
 - [ ] Publish ISO and SHA256 checksum.

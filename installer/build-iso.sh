@@ -16,7 +16,19 @@ cd "$WORK_DIR"
 echo "==> Downloading $ISO_NAME"
 curl -fL --retry 3 "$BASE_URL/$ISO_NAME" -o debian-netinst.iso
 curl -fL --retry 3 "$BASE_URL/SHA512SUMS" -o SHA512SUMS
-grep " $ISO_NAME$" SHA512SUMS | sed "s#  $ISO_NAME$#  debian-netinst.iso#" | sha512sum -c -
+# Match the exact filename as data (not as a regular expression), then
+# rewrite only the local filename consumed by sha512sum -c.
+if ! awk -v iso="$ISO_NAME" '
+  $NF == iso && length($1) == 128 && $1 ~ /^[[:xdigit:]]+$/ {
+    print $1 "  debian-netinst.iso"
+    matches++
+  }
+  END { if (matches != 1) exit 1 }
+' SHA512SUMS > expected.sha512; then
+  echo "Could not find exactly one valid SHA512 entry for $ISO_NAME." >&2
+  exit 1
+fi
+sha512sum --check expected.sha512
 
 echo "==> Extracting ISO"
 rm -rf iso-root

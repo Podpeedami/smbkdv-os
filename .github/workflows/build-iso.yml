@@ -30,7 +30,10 @@ jobs:
           python3 -m unittest discover -s installer/gui -p 'test_*.py'
       - name: Build Debian 13 live ISO
         run: |
-          docker run --privileged --rm \
+          set -Eeuo pipefail
+          docker rm -f smbdkv-live-build >/dev/null 2>&1 || true
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          docker run --name smbdkv-live-build --privileged \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
             debian:trixie \
@@ -41,6 +44,11 @@ jobs:
               chmod +x installer/build-live-iso.sh
               installer/build-live-iso.sh
             '
+          docker cp smbdkv-live-build:/workspace/dist/smbdkv-os-debian13-amd64.iso "$GITHUB_WORKSPACE/dist/smbdkv-os-debian13-amd64.iso"
+          docker rm smbdkv-live-build
+          test -s "$GITHUB_WORKSPACE/dist/smbdkv-os-debian13-amd64.iso"
+          sha256sum "$GITHUB_WORKSPACE/dist/smbdkv-os-debian13-amd64.iso"
+          ls -lh "$GITHUB_WORKSPACE/dist/smbdkv-os-debian13-amd64.iso"
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:

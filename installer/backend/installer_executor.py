@@ -161,6 +161,7 @@ def serve(path: str = SOCKET_PATH) -> None:
                     request = json.loads(bytes(chunks).split(b"\n", 1)[0].decode("utf-8"))
 
                     def progress(stage: str, message: str) -> None:
+                        print(f"[{stage}] {message}", flush=True)
                         try:
                             _send(connection, {"protocol": 1, "event": "stage", "stage": stage, "message": message})
                         except OSError:
@@ -173,6 +174,7 @@ def serve(path: str = SOCKET_PATH) -> None:
                     except OSError:
                         pass
                 except Exception as exc:
+                    print(f"[installer-error] {exc}", flush=True)
                     try:
                         _send(connection, {"protocol": 1, "ok": False, "error": str(exc)})
                     except OSError:

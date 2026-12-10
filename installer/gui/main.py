@@ -9,6 +9,8 @@ disk. Partitioning and installation are not invoked by this frontend yet.
 from __future__ import annotations
 
 import sys
+import subprocess
+from pathlib import Path
 
 try:
     import gi
@@ -21,6 +23,10 @@ except (ImportError, ValueError) as exc:
     ) from exc
 
 from disk_inventory import Disk, inventory
+
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
+sys.path.insert(0, str(BACKEND_DIR))
+from install_plan import InstallConfig, InstallPlanError, build_plan
 
 
 def format_size(value: int) -> str:
@@ -153,8 +159,8 @@ class InstallerWindow(Gtk.Window):
         dialog.set_default_size(560, 360)
         dialog.set_border_width(20)
         dialog.add_button("Back", Gtk.ResponseType.CANCEL)
-        install_button = dialog.add_button("Install (not available yet)", Gtk.ResponseType.OK)
-        install_button.set_sensitive(False)
+        dialog.add_button("Configure installation", Gtk.ResponseType.ACCEPT)
+        dialog.add_button("Close", Gtk.ResponseType.CANCEL)
 
         content = dialog.get_content_area()
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -199,8 +205,130 @@ class InstallerWindow(Gtk.Window):
         layout.pack_start(status, False, False, 0)
 
         dialog.show_all()
-        dialog.run()
+        response = dialog.run()
         dialog.destroy()
+        if response == Gtk.ResponseType.ACCEPT:
+            self.show_configuration(disk)
+
+    def show_configuration(self, disk: Disk) -> None:
+        dialog = Gtk.Dialog(title="Installation settings", transient_for=self, flags=Gtk.DialogFlags.MODAL)
+        dialog.set_default_size(620, 560)
+        dialog.set_border_width(20)
+        dialog.add_button("Back", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Review plan", Gtk.ResponseType.ACCEPT)
+        grid = Gtk.Grid(column_spacing=14, row_spacing=12)
+        grid.set_margin_top(8)
+        grid.set_margin_bottom(8)
+        grid.set_margin_start(8)
+        grid.set_margin_end(8)
+        dialog.get_content_area().pack_start(grid, True, True, 0)
+
+        def add_entry(row: int, label: str, value: str = "", secret: bool = False):
+            caption = Gtk.Label(label=label)
+            caption.set_xalign(0)
+            entry = Gtk.Entry()
+            entry.set_text(value)
+            entry.set_visibility(not secret)
+            entry.set_hexpand(True)
+            grid.attach(caption, 0, row, 1, 1)
+            grid.attach(entry, 1, row, 1, 1)
+            return entry
+
+        hostname = add_entry(0, "Computer name", "smbkdv")
+        username = add_entry(1, "Administrator username", "admin")
+        timezone = add_entry(2, "Time zone", "Europe/Berlin")
+        password = add_entry(3, "Password (12+ characters)", secret=True)
+        password_confirm = add_entry(4, "Repeat password", secret=True)
+
+        locale_label = Gtk.Label(label="System language")
+        locale_label.set_xalign(0)
+        locale = Gtk.ComboBoxText()
+        for value, label in (("en_US.UTF-8", "English"), ("de_DE.UTF-8", "Deutsch"), ("ru_RU.UTF-8", "Русский")):
+            locale.append(value, label)
+        locale.set_active_id("en_US.UTF-8")
+        grid.attach(locale_label, 0, 5, 1, 1)
+        grid.attach(locale, 1, 5, 1, 1)
+
+        keyboard_label = Gtk.Label(label="Keyboard layout")
+        keyboard_label.set_xalign(0)
+        keyboard = Gtk.ComboBoxText()
+        for value, label in (("us", "English (US)"), ("de", "Deutsch"), ("ru", "Русский")):
+            keyboard.append(value, label)
+        keyboard.set_active_id("us")
+        grid.attach(keyboard_label, 0, 6, 1, 1)
+        grid.attach(keyboard, 1, 6, 1, 1)
+
+        mode = "uefi" if Path("/sys/firmware/efi").is_dir() else "bios"
+        mode_label = Gtk.Label(label=f"Boot mode: {mode.upper()} (detected automatically)")
+        mode_label.set_xalign(0)
+        grid.attach(mode_label, 0, 7, 2, 1)
+        notice = Gtk.Label(label="Settings are validated locally. This build cannot install Debian or modify disks.")
+        notice.set_xalign(0)
+        notice.set_line_wrap(True)
+        grid.attach(notice, 0, 8, 2, 1)
+
+        dialog.show_all()
+        response = dialog.run()
+        if response != Gtk.ResponseType.ACCEPT:
+            dialog.destroy()
+            return
+
+        plain_password = password.get_text()
+        repeated_password = password_confirm.get_text()
+        try:
+            if len(plain_password) < 12:
+                raise ValueError("Password must contain at least 12 characters.")
+            if plain_password != repeated_password:
+                raise ValueError("The passwords do not match.")
+            if "\n" in plain_password or "\r" in plain_password:
+                raise ValueError("Password must not contain line breaks.")
+            hashed = subprocess.run(
+                ["openssl", "passwd", "-6", "-stdin"],
+                input=plain_password + "\n", text=True, capture_output=True, check=True, timeout=10,
+            ).stdout.strip()
+            config = InstallConfig(
+                hostname=hostname.get_text().strip(),
+                username=username.get_text().strip(),
+                timezone=timezone.get_text().strip(),
+                user_password_hash=hashed,
+                locale=locale.get_active_id() or "en_US.UTF-8",
+                keyboard=keyboard.get_active_id() or "us",
+                boot_mode=mode,
+            )
+            plan = build_plan(disk.path, config)
+        except (ValueError, OSError, subprocess.SubprocessError, InstallPlanError) as exc:
+            dialog.destroy()
+            error = Gtk.MessageDialog(
+                transient_for=self, flags=Gtk.DialogFlags.MODAL, message_type=Gtk.MessageType.ERROR,
+                buttons=Gtk.ButtonsType.CLOSE, text="Invalid installation settings",
+            )
+            error.format_secondary_text(str(exc))
+            error.run()
+            error.destroy()
+            return
+        finally:
+            plain_password = ""
+            repeated_password = ""
+            password.set_text("")
+            password_confirm.set_text("")
+
+        dialog.destroy()
+        parts = "\n".join(
+            f"{part.number}. {part.name}: {part.size_mib or 'remaining'} MiB, {part.filesystem}, {part.mountpoint or '—'}"
+            for part in plan.partitions
+        )
+        summary = Gtk.MessageDialog(
+            transient_for=self, flags=Gtk.DialogFlags.MODAL, message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.CLOSE, text="Installation plan validated",
+        )
+        summary.format_secondary_text(
+            f"Target: {plan.disk_path}\nBoot: {plan.boot_mode.upper()}\n"
+            f"Hostname: {config.hostname}\nUser: {config.username}\nTime zone: {config.timezone}\n\n"
+            f"Planned partitions:\n{parts}\n\n"
+            "No disk changes were made. The privileged installation backend is not implemented yet."
+        )
+        summary.run()
+        summary.destroy()
 
 
 def main() -> int:

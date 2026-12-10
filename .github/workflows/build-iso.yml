@@ -3,7 +3,7 @@ name: Build SMBKDV OS ISO
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, feature/live-gtk-installer-boot]
     paths:
       - "installer/**"
       - "scripts/**"
@@ -28,6 +28,9 @@ jobs:
       - name: Test GTK installer disk inventory
         run: |
           python3 -m unittest discover -s installer/gui -p 'test_*.py'
+      - name: Test installer backend disk guard
+        run: |
+          python3 -m unittest discover -s installer/backend -p 'test_*.py'
       - name: Build Debian 13 live ISO
         run: |
           set -Eeuo pipefail

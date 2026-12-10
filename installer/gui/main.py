@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import sys
 import subprocess
+import json
+import socket
 from pathlib import Path
 
 try:
@@ -27,6 +29,40 @@ from disk_inventory import Disk, inventory
 BACKEND_DIR = Path(__file__).resolve().parent / "backend"
 sys.path.insert(0, str(BACKEND_DIR))
 from install_plan import InstallConfig, InstallPlanError, build_plan
+
+PREFLIGHT_SOCKET = "/run/smbkdv-installer/installer.sock"
+
+
+def request_disk_preflight(disk: Disk) -> dict:
+    identity = {
+        "path": disk.path,
+        "size_bytes": disk.size_bytes,
+        "model": disk.model,
+        "serial": disk.serial,
+        "wwn": disk.wwn,
+        "major_minor": disk.major_minor,
+    }
+    request = {"protocol": 1, "action": "preflight", "identity": identity}
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(8)
+        client.connect(PREFLIGHT_SOCKET)
+        client.sendall(json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n")
+        response = bytearray()
+        while len(response) <= 16 * 1024:
+            chunk = client.recv(4096)
+            if not chunk:
+                break
+            response.extend(chunk)
+            if b"\n" in chunk:
+                break
+    if len(response) > 16 * 1024 or b"\n" not in response:
+        raise ValueError("Installer preflight service returned an invalid response.")
+    result = json.loads(bytes(response).split(b"\n", 1)[0].decode("utf-8"))
+    if not result.get("ok"):
+        raise ValueError(result.get("error", "Disk preflight was rejected."))
+    return result
+
+
 
 
 def format_size(value: int) -> str:
@@ -296,7 +332,8 @@ class InstallerWindow(Gtk.Window):
                 boot_mode=mode,
             )
             plan = build_plan(disk.path, config)
-        except (ValueError, OSError, subprocess.SubprocessError, InstallPlanError) as exc:
+            request_disk_preflight(disk)
+        except (ValueError, OSError, subprocess.SubprocessError, InstallPlanError, RuntimeError) as exc:
             dialog.destroy()
             error = Gtk.MessageDialog(
                 transient_for=self, flags=Gtk.DialogFlags.MODAL, message_type=Gtk.MessageType.ERROR,
@@ -325,7 +362,7 @@ class InstallerWindow(Gtk.Window):
             f"Target: {plan.disk_path}\nBoot: {plan.boot_mode.upper()}\n"
             f"Hostname: {config.hostname}\nUser: {config.username}\nTime zone: {config.timezone}\n\n"
             f"Planned partitions:\n{parts}\n\n"
-            "No disk changes were made. The privileged installation backend is not implemented yet."
+            "Root preflight passed. No disk changes were made; partitioning and Debian installation are not implemented yet."
         )
         summary.run()
         summary.destroy()

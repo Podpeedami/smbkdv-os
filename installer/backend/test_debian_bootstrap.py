@@ -79,15 +79,10 @@ class DebianBootstrapTests(unittest.TestCase):
         self.assertNotIn("/dev/sda", str(commands))
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test/boot/efi"], commands)
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test"], commands)
-        debootstrap_include = next(arg.split("=", 1)[1].split(",") for arg in commands
-                                   if arg[0] == "debootstrap" for arg in [arg]
-                                   if any(part.startswith("--include=") for part in arg))
+        debootstrap_include = next(part.split("=", 1)[1].split(",")
+                                   for part in debootstrap if part.startswith("--include="))
         self.assertIn("systemd", debootstrap_include)
         self.assertNotIn("systemd-networkd", debootstrap_include)
-        apt_install = next(cmd for cmd in commands if cmd[:5] == [
-            "chroot", "/tmp/smbkdv-bootstrap-uefi-success", "apt-get", "install", "-y"])
-        self.assertIn("systemd", apt_install)
-        self.assertNotIn("systemd-networkd", apt_install)
 
 
     def test_debootstrap_failure_includes_stdout_and_stderr(self):
@@ -125,6 +120,14 @@ class DebianBootstrapTests(unittest.TestCase):
         )
         commands = [entry[0] for entry in calls]
         debootstrap = next(cmd for cmd in commands if cmd[0] == "debootstrap")
+        debootstrap_include = next(part.split("=", 1)[1].split(",")
+                                   for part in debootstrap if part.startswith("--include="))
+        self.assertIn("systemd", debootstrap_include)
+        self.assertNotIn("systemd-networkd", debootstrap_include)
+        apt_install = next(cmd for cmd in commands if cmd[:5] == [
+            "chroot", "/tmp/smbkdv-bootstrap-uefi-success", "apt-get", "install", "-y"])
+        self.assertIn("systemd", apt_install)
+        self.assertNotIn("systemd-networkd", apt_install)
         self.assertNotIn("grub-efi-amd64", debootstrap)
         self.assertNotIn("shim-signed", debootstrap)
         preseed = next(i for i, cmd in enumerate(commands)

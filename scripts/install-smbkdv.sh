@@ -9,7 +9,7 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 APP_DIR=/opt/smbkdv
 AGENT_DIR=/opt/smb-disk-agent
-REPO_RAW=https://raw.githubusercontent.com/Podpeedami/smb-managerKDV/17413ca6226ce6246525778b9f0c69c54de78a32
+REPO_RAW=https://raw.githubusercontent.com/Podpeedami/smb-managerKDV/96773fbf6a3c603ab7607e66ef915ba8eba5524a
 
 echo "==> Installing Debian dependencies"
 apt-get update

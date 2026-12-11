@@ -55,6 +55,16 @@ chmod 0755 config/includes.chroot/usr/local/bin/smbkdv-installer
 echo "==> Building live ISO"
 lb build
 
+echo "==> Verifying required partitioning tools in the Live filesystem"
+if [[ ! -x "$BUILD_DIR/chroot/usr/sbin/partprobe" && ! -x "$BUILD_DIR/chroot/sbin/partprobe" ]]; then
+  echo "partprobe is missing from the Live filesystem; ensure the parted package is included." >&2
+  exit 1
+fi
+if [[ ! -x "$BUILD_DIR/chroot/usr/sbin/sfdisk" && ! -x "$BUILD_DIR/chroot/sbin/sfdisk" ]]; then
+  echo "sfdisk is missing from the Live filesystem; ensure util-linux is included." >&2
+  exit 1
+fi
+
 ISO="$BUILD_DIR/live-image-amd64.hybrid.iso"
 if [[ ! -s "$ISO" ]]; then
   echo "Expected live-build output was not created: $ISO" >&2

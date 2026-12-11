@@ -70,6 +70,8 @@ class DiskOperationsTests(unittest.TestCase):
         self.assertEqual([x[0] for x in destructive], ["sfdisk", "mkfs.vfat", "mkfs.ext4"])
         self.assertTrue(all("/dev/sdb" in x or "/dev/sdb1" in x or "/dev/sdb2" in x for x in destructive))
         self.assertNotIn("/dev/sda", str(calls))
+        inventory_call = next(args[0] for args in calls if args[0][0] == "lsblk")
+        self.assertIn("--tree", inventory_call)
 
     def test_bios_does_not_format_bios_boot_partition(self):
         calls = []

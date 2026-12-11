@@ -79,7 +79,15 @@ class DebianBootstrapTests(unittest.TestCase):
         self.assertNotIn("/dev/sda", str(commands))
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test/boot/efi"], commands)
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test"], commands)
-        self.assertTrue(any("systemd-networkd" in arg for cmd in commands for arg in cmd))
+        debootstrap_include = next(arg.split("=", 1)[1].split(",") for arg in commands
+                                   if arg[0] == "debootstrap" for arg in [arg]
+                                   if any(part.startswith("--include=") for part in arg))
+        self.assertIn("systemd", debootstrap_include)
+        self.assertNotIn("systemd-networkd", debootstrap_include)
+        apt_install = next(cmd for cmd in commands if cmd[:5] == [
+            "chroot", "/tmp/smbkdv-bootstrap-uefi-success", "apt-get", "install", "-y"])
+        self.assertIn("systemd", apt_install)
+        self.assertNotIn("systemd-networkd", apt_install)
 
 
     def test_debootstrap_failure_includes_stdout_and_stderr(self):

@@ -9,7 +9,7 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 APP_DIR=/opt/smbkdv
 AGENT_DIR=/opt/smb-disk-agent
-REPO_RAW=https://raw.githubusercontent.com/Podpeedami/smb-managerKDV/main
+REPO_RAW=https://raw.githubusercontent.com/Podpeedami/smb-managerKDV/96773fbf6a3c603ab7607e66ef915ba8eba5524a
 
 echo "==> Installing Debian dependencies"
 apt-get update
@@ -77,6 +77,10 @@ echo "==> Starting SMB Manager"
 cd "$APP_DIR"
 docker compose pull
 docker compose up -d --wait --wait-timeout 90
+
+install -d -m 0755 /var/lib/smbkdv-os
+printf 'provisioned_at=%s\\n' "$(date --iso-8601=seconds)" > /var/lib/smbkdv-os/provisioned
+chmod 0600 /var/lib/smbkdv-os/provisioned
 
 echo
 echo "SMBKDV OS setup completed."

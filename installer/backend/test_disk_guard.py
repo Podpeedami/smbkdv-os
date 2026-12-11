@@ -1,0 +1,138 @@
+import json
+import subprocess
+import unittest
+
+from disk_guard import DiskIdentity, DiskSafetyError, _root_disk_paths, validate_target
+
+
+class DiskGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.node = {
+            "name": "sdb",
+            "path": "/dev/sdb",
+            "type": "disk",
+            "size": 20_000_000_000,
+            "model": "QEMU HARDDISK",
+            "serial": "SAFE-SERIAL-001",
+            "wwn": "",
+            "maj:min": "8:16",
+            "rm": False,
+            "ro": False,
+            "fstype": None,
+            "mountpoints": [None],
+            "children": [],
+        }
+        self.expected = DiskIdentity.from_node(self.node)
+
+    def run_inventory(self, node=None):
+        payload = {"blockdevices": [node or self.node]}
+        def fake_run(*args):
+            return json.dumps(payload)
+        return fake_run
+
+    def validate(self, node=None, roots=None, allowed_mountpoints=None):
+        return validate_target(
+            self.expected,
+            run=self.run_inventory(node),
+            root_disks=roots if roots is not None else {"/dev/sda"},
+            holders=lambda _path: [],
+            allowed_mountpoints=allowed_mountpoints,
+        )
+
+    def test_accepts_unchanged_unmounted_disk_with_stable_identity(self):
+        self.assertEqual(self.validate(), self.expected)
+
+    def test_rejects_running_system_disk(self):
+        with self.assertRaisesRegex(DiskSafetyError, "running system"):
+            self.validate(roots={"/dev/sdb"})
+
+    def test_rejects_capacity_change(self):
+        changed = dict(self.node, size=21_000_000_000)
+        with self.assertRaisesRegex(DiskSafetyError, "capacity changed"):
+            self.validate(changed)
+
+    def test_rejects_serial_change(self):
+        changed = dict(self.node, serial="DIFFERENT")
+        with self.assertRaisesRegex(DiskSafetyError, "serial/WWN changed"):
+            self.validate(changed)
+
+    def test_rejects_missing_stable_identity(self):
+        changed = dict(self.node, serial="", wwn="")
+        expected = DiskIdentity.from_node(changed)
+        with self.assertRaisesRegex(DiskSafetyError, "no stable serial or WWN"):
+            validate_target(
+                expected,
+                run=self.run_inventory(changed),
+                root_disks={"/dev/sda"},
+                holders=lambda _path: [],
+            )
+
+    def test_rejects_mounted_child_partition(self):
+        child = {
+            "name": "sdb1",
+            "path": "/dev/sdb1",
+            "type": "part",
+            "fstype": "ext4",
+            "mountpoints": ["/mnt/data"],
+            "children": [],
+        }
+        changed = dict(self.node, children=[child])
+        with self.assertRaisesRegex(DiskSafetyError, "is mounted"):
+            self.validate(changed)
+
+
+    def test_allows_only_explicit_installer_mountpoints(self):
+        child = {
+            "name": "sdb2", "path": "/dev/sdb2", "type": "part",
+            "fstype": "ext4", "mountpoints": ["/mnt/smbkdv-target"],
+            "children": [],
+        }
+        mounted = dict(self.node, children=[child])
+        self.assertEqual(
+            self.validate(mounted, allowed_mountpoints={"/mnt/smbkdv-target"}),
+            self.expected,
+        )
+        with self.assertRaisesRegex(DiskSafetyError, "is mounted"):
+            self.validate(mounted, allowed_mountpoints={"/mnt/other"})
+
+    def test_rejects_active_holders(self):
+        with self.assertRaisesRegex(DiskSafetyError, "active device holders"):
+            validate_target(
+                self.expected,
+                run=self.run_inventory(),
+                root_disks={"/dev/sda"},
+                holders=lambda _path: ["dm-0"],
+            )
+
+
+    def test_live_overlay_root_protects_physical_installer_medium(self):
+        def fake_run(*args):
+            if args[:2] == ("findmnt", "--noheadings"):
+                mountpoint = args[-1]
+                if mountpoint == "/":
+                    return "overlay"
+                if mountpoint == "/run/live/medium":
+                    return "/dev/sr0"
+                raise subprocess.CalledProcessError(1, args)
+            if args[0] == "lsblk":
+                return json.dumps({"blockdevices": [{
+                    "path": "/dev/sr0", "type": "rom", "children": []
+                }]})
+            raise AssertionError(args)
+
+        self.assertEqual(_root_disk_paths(fake_run), {"/dev/sr0"})
+
+    def test_fails_closed_when_live_medium_cannot_be_identified(self):
+        def fake_run(*args):
+            if args[:2] == ("findmnt", "--noheadings"):
+                if args[-1] == "/":
+                    return "overlay"
+                raise subprocess.CalledProcessError(1, args)
+            raise AssertionError(args)
+
+        with self.assertRaisesRegex(DiskSafetyError, "cannot identify"):
+            _root_disk_paths(fake_run)
+
+
+if __name__ == "__main__":
+    unittest.main()

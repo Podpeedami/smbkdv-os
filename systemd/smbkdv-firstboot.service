@@ -1,8 +1,9 @@
 [Unit]
 Description=SMBKDV OS first boot provisioning
-Wants=network-online.target
-After=network-online.target
+Wants=network-online.target systemd-networkd-wait-online.service
+After=network-online.target systemd-networkd-wait-online.service
 ConditionPathExists=/opt/smbkdv-os/install-smbkdv.sh
+ConditionPathExists=!/var/lib/smbkdv-os/provisioned
 
 [Service]
 Type=oneshot

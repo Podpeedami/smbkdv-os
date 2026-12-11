@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""SMBKDV OS graphical installer disk-selection frontend.
+"""SMBKDV OS graphical installer frontend.
 
-This first milestone is intentionally non-destructive: it inventories disks,
-blocks unsafe targets, and presents the explicit system-disk confirmation UI.
-Partitioning and installation are not invoked by this frontend yet.
+The GTK frontend inventories disks, gathers target configuration, requests
+root-side preflight, and streams a typed installation request to the
+separate privileged executor after exact-path confirmation.
 """
 
 from __future__ import annotations
 
 import sys
+import subprocess
+import json
+import socket
+import threading
+from pathlib import Path
 
 try:
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk
+    from gi.repository import Gtk, GLib
 except (ImportError, ValueError) as exc:
     raise SystemExit(
         "GTK 3 introspection bindings are required. "
@@ -21,6 +26,90 @@ except (ImportError, ValueError) as exc:
     ) from exc
 
 from disk_inventory import Disk, inventory
+
+BACKEND_DIR = Path(__file__).resolve().parent / "backend"
+sys.path.insert(0, str(BACKEND_DIR))
+from install_plan import InstallConfig, InstallPlanError, build_plan
+
+PREFLIGHT_SOCKET = "/run/smbkdv-installer/installer.sock"
+INSTALL_SOCKET = "/run/smbkdv-installer/install.sock"
+
+
+def request_disk_preflight(disk: Disk) -> dict:
+    identity = {
+        "path": disk.path,
+        "size_bytes": disk.size_bytes,
+        "model": disk.model,
+        "serial": disk.serial,
+        "wwn": disk.wwn,
+        "major_minor": disk.major_minor,
+    }
+    request = {"protocol": 1, "action": "preflight", "identity": identity}
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(8)
+        client.connect(PREFLIGHT_SOCKET)
+        client.sendall(json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n")
+        response = bytearray()
+        while len(response) <= 16 * 1024:
+            chunk = client.recv(4096)
+            if not chunk:
+                break
+            response.extend(chunk)
+            if b"\n" in chunk:
+                break
+    if len(response) > 16 * 1024 or b"\n" not in response:
+        raise ValueError("Installer preflight service returned an invalid response.")
+    result = json.loads(bytes(response).split(b"\n", 1)[0].decode("utf-8"))
+    if not result.get("ok"):
+        raise ValueError(result.get("error", "Disk preflight was rejected."))
+    return result
+
+
+
+
+def request_install(disk: Disk, config: InstallConfig, confirmation: str, progress) -> dict:
+    request = {
+        "protocol": 1,
+        "action": "install",
+        "identity": {
+            "path": disk.path,
+            "size_bytes": disk.size_bytes,
+            "model": disk.model,
+            "serial": disk.serial,
+            "wwn": disk.wwn,
+            "major_minor": disk.major_minor,
+        },
+        "confirmation": confirmation,
+        "config": {
+            "hostname": config.hostname,
+            "username": config.username,
+            "timezone": config.timezone,
+            "password_hash": config.user_password_hash,
+            "locale": config.locale,
+            "keyboard": config.keyboard,
+            "boot_mode": config.boot_mode,
+        },
+    }
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(3600)
+        client.connect(INSTALL_SOCKET)
+        client.sendall(json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n")
+        pending = bytearray()
+        while True:
+            chunk = client.recv(4096)
+            if not chunk:
+                raise RuntimeError("Installer service disconnected before returning a result.")
+            pending.extend(chunk)
+            while b"\n" in pending:
+                line, _, remainder = pending.partition(b"\n")
+                pending = bytearray(remainder)
+                message = json.loads(line.decode("utf-8"))
+                if message.get("event") == "stage":
+                    progress(message.get("message", message.get("stage", "Working...")))
+                elif "ok" in message:
+                    if not message["ok"]:
+                        raise RuntimeError(message.get("error", "Installation failed."))
+                    return message
 
 
 def format_size(value: int) -> str:
@@ -141,22 +230,288 @@ class InstallerWindow(Gtk.Window):
         self.next_button.set_sensitive(bool(checkbox.get_active() and self.selected and self.selected.eligible))
 
     def on_continue(self, _button) -> None:
-        if not self.selected or not self.selected.eligible or not self.confirm.get_active():
+        disk = self.selected
+        if not disk or not disk.eligible or not self.confirm.get_active():
             return
-        dialog = Gtk.MessageDialog(
+
+        dialog = Gtk.Dialog(
+            title="Confirm installation",
             transient_for=self,
             flags=Gtk.DialogFlags.MODAL,
-            message_type=Gtk.MessageType.INFO,
-            buttons=Gtk.ButtonsType.OK,
-            text="Disk selection validated",
         )
-        dialog.format_secondary_text(
-            f"Selected system disk: {self.selected.path}\n"
-            f"Serial: {self.selected.serial or 'not reported'}\n\n"
-            "This development build does not partition or erase disks yet."
+        dialog.set_default_size(560, 360)
+        dialog.set_border_width(20)
+        dialog.add_button("Back", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Configure installation", Gtk.ResponseType.ACCEPT)
+        dialog.add_button("Close", Gtk.ResponseType.CANCEL)
+
+        content = dialog.get_content_area()
+        layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.pack_start(layout, True, True, 0)
+
+        heading = Gtk.Label()
+        heading.set_markup("<span size='x-large' weight='bold'>Review selected system disk</span>")
+        heading.set_xalign(0)
+        layout.pack_start(heading, False, False, 0)
+
+        summary = Gtk.Label(
+            label=(
+                f"Device: {disk.path}\n"
+                f"Capacity: {format_size(disk.size_bytes)}\n"
+                f"Model: {disk.model or 'Unknown model'}\n"
+                f"Serial: {disk.serial or 'Not reported'}\n"
+                f"Transport: {disk.transport or 'Unknown'}"
+            )
         )
-        dialog.run()
+        summary.set_xalign(0)
+        summary.set_selectable(True)
+        layout.pack_start(summary, False, False, 0)
+
+        warning = Gtk.Label()
+        warning.set_markup(
+            "<span foreground='#b45309' weight='bold'>"
+            "The selected disk is intended to be erased during installation. "
+            "Every other disk must remain untouched.</span>"
+        )
+        warning.set_xalign(0)
+        warning.set_line_wrap(True)
+        layout.pack_start(warning, False, False, 0)
+
+        status = Gtk.Label(
+            label=(
+                "The selected system disk will be erased during installation.\n"
+                "All other disks and the Live installer medium are excluded."
+            )
+        )
+        status.set_xalign(0)
+        status.set_line_wrap(True)
+        layout.pack_start(status, False, False, 0)
+
+        dialog.show_all()
+        response = dialog.run()
         dialog.destroy()
+        if response == Gtk.ResponseType.ACCEPT:
+            self.show_configuration(disk)
+
+    def show_configuration(self, disk: Disk) -> None:
+        dialog = Gtk.Dialog(title="Installation settings", transient_for=self, flags=Gtk.DialogFlags.MODAL)
+        dialog.set_default_size(620, 560)
+        dialog.set_border_width(20)
+        dialog.add_button("Back", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Review plan", Gtk.ResponseType.ACCEPT)
+        grid = Gtk.Grid(column_spacing=14, row_spacing=12)
+        grid.set_margin_top(8)
+        grid.set_margin_bottom(8)
+        grid.set_margin_start(8)
+        grid.set_margin_end(8)
+        dialog.get_content_area().pack_start(grid, True, True, 0)
+
+        def add_entry(row: int, label: str, value: str = "", secret: bool = False):
+            caption = Gtk.Label(label=label)
+            caption.set_xalign(0)
+            entry = Gtk.Entry()
+            entry.set_text(value)
+            entry.set_visibility(not secret)
+            entry.set_hexpand(True)
+            grid.attach(caption, 0, row, 1, 1)
+            grid.attach(entry, 1, row, 1, 1)
+            return entry
+
+        hostname = add_entry(0, "Computer name", "smbkdv")
+        username = add_entry(1, "Administrator username", "admin")
+        timezone = add_entry(2, "Time zone", "Europe/Berlin")
+        password = add_entry(3, "Password (12+ characters)", secret=True)
+        password_confirm = add_entry(4, "Repeat password", secret=True)
+
+        locale_label = Gtk.Label(label="System language")
+        locale_label.set_xalign(0)
+        locale = Gtk.ComboBoxText()
+        for value, label in (("en_US.UTF-8", "English"), ("de_DE.UTF-8", "Deutsch"), ("ru_RU.UTF-8", "Русский")):
+            locale.append(value, label)
+        locale.set_active_id("en_US.UTF-8")
+        grid.attach(locale_label, 0, 5, 1, 1)
+        grid.attach(locale, 1, 5, 1, 1)
+
+        keyboard_label = Gtk.Label(label="Keyboard layout")
+        keyboard_label.set_xalign(0)
+        keyboard = Gtk.ComboBoxText()
+        for value, label in (("us", "English (US)"), ("de", "Deutsch"), ("ru", "Русский")):
+            keyboard.append(value, label)
+        keyboard.set_active_id("us")
+        grid.attach(keyboard_label, 0, 6, 1, 1)
+        grid.attach(keyboard, 1, 6, 1, 1)
+
+        mode = "uefi" if Path("/sys/firmware/efi").is_dir() else "bios"
+        mode_label = Gtk.Label(label=f"Boot mode: {mode.upper()} (detected automatically)")
+        mode_label.set_xalign(0)
+        grid.attach(mode_label, 0, 7, 2, 1)
+        notice = Gtk.Label(label="The selected system disk will be erased. All other disks are excluded.")
+        notice.set_xalign(0)
+        notice.set_line_wrap(True)
+        grid.attach(notice, 0, 8, 2, 1)
+
+        dialog.show_all()
+        response = dialog.run()
+        if response != Gtk.ResponseType.ACCEPT:
+            dialog.destroy()
+            return
+
+        plain_password = password.get_text()
+        repeated_password = password_confirm.get_text()
+        try:
+            if len(plain_password) < 12:
+                raise ValueError("Password must contain at least 12 characters.")
+            if plain_password != repeated_password:
+                raise ValueError("The passwords do not match.")
+            if "\n" in plain_password or "\r" in plain_password:
+                raise ValueError("Password must not contain line breaks.")
+            hashed = subprocess.run(
+                ["openssl", "passwd", "-6", "-stdin"],
+                input=plain_password + "\n", text=True, capture_output=True, check=True, timeout=10,
+            ).stdout.strip()
+            config = InstallConfig(
+                hostname=hostname.get_text().strip(),
+                username=username.get_text().strip(),
+                timezone=timezone.get_text().strip(),
+                user_password_hash=hashed,
+                locale=locale.get_active_id() or "en_US.UTF-8",
+                keyboard=keyboard.get_active_id() or "us",
+                boot_mode=mode,
+            )
+            plan = build_plan(disk.path, config)
+            request_disk_preflight(disk)
+        except (ValueError, OSError, subprocess.SubprocessError, InstallPlanError, RuntimeError) as exc:
+            dialog.destroy()
+            error = Gtk.MessageDialog(
+                transient_for=self, flags=Gtk.DialogFlags.MODAL, message_type=Gtk.MessageType.ERROR,
+                buttons=Gtk.ButtonsType.CLOSE, text="Settings or disk preflight failed",
+            )
+            error.format_secondary_text(str(exc))
+            error.run()
+            error.destroy()
+            return
+        finally:
+            plain_password = ""
+            repeated_password = ""
+            password.set_text("")
+            password_confirm.set_text("")
+
+        dialog.destroy()
+        parts = "\n".join(
+            f"{part.number}. {part.name}: {part.size_mib or 'remaining'} MiB, {part.filesystem}, {part.mountpoint or '—'}"
+            for part in plan.partitions
+        )
+        confirm = Gtk.Dialog(
+            title="Final destructive confirmation",
+            transient_for=self,
+            flags=Gtk.DialogFlags.MODAL,
+        )
+        confirm.set_default_size(620, 420)
+        confirm.set_border_width(20)
+        confirm.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        confirm.add_button("ERASE DISK AND INSTALL", Gtk.ResponseType.ACCEPT)
+        area = confirm.get_content_area()
+        details = Gtk.Label(
+            label=(
+                f"Target disk: {plan.disk_path}\n"
+                f"Boot mode: {plan.boot_mode.upper()}\n"
+                f"Hostname: {config.hostname}\nAdministrator: {config.username}\n"
+                f"Time zone: {config.timezone}\n\nPartition plan:\n{parts}\n\n"
+                "All data on this disk will be permanently destroyed. Other disks are excluded."
+            )
+        )
+        details.set_xalign(0)
+        details.set_line_wrap(True)
+        area.pack_start(details, True, True, 8)
+        prompt = Gtk.Label(label=f"To authorize installation, type exactly: {disk.path}")
+        prompt.set_xalign(0)
+        area.pack_start(prompt, False, False, 8)
+        typed_path = Gtk.Entry()
+        typed_path.set_placeholder_text(disk.path)
+        area.pack_start(typed_path, False, False, 8)
+        confirm.show_all()
+        response = confirm.run()
+        typed = typed_path.get_text()
+        confirm.destroy()
+        if response != Gtk.ResponseType.ACCEPT:
+            return
+        if typed != disk.path:
+            error = Gtk.MessageDialog(
+                transient_for=self, flags=Gtk.DialogFlags.MODAL,
+                message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE,
+                text="Confirmation does not match the selected disk",
+            )
+            error.run()
+            error.destroy()
+            return
+
+        progress_dialog = Gtk.Dialog(
+            title="Installing SMBKDV OS",
+            transient_for=self,
+            flags=Gtk.DialogFlags.MODAL,
+        )
+        progress_dialog.set_default_size(620, 360)
+        progress_dialog.set_border_width(16)
+        progress_label = Gtk.Label(label="Starting installer...")
+        progress_label.set_xalign(0)
+        progress_dialog.get_content_area().pack_start(progress_label, False, False, 8)
+        progress_view = Gtk.TextView()
+        progress_view.set_editable(False)
+        progress_view.set_cursor_visible(False)
+        progress_scroll = Gtk.ScrolledWindow()
+        progress_scroll.set_vexpand(True)
+        progress_scroll.add(progress_view)
+        progress_dialog.get_content_area().pack_start(progress_scroll, True, True, 8)
+        progress_dialog.connect("delete-event", lambda *_args: True)
+        buffer = progress_view.get_buffer()
+
+        def append_progress(message):
+            end_iter = buffer.get_end_iter()
+            buffer.insert(end_iter, message + "\n")
+            progress_label.set_text(message)
+            return False
+
+        outcome = {"ok": False, "message": "Installer did not return a result."}
+
+        def complete(ok, message):
+            outcome["ok"] = ok
+            outcome["message"] = message
+            progress_label.set_text("Installation completed." if ok else "Installation failed.")
+            progress_dialog.response(Gtk.ResponseType.OK)
+            return False
+
+        def worker():
+            try:
+                result = request_install(
+                    disk, config, typed,
+                    lambda message: GLib.idle_add(append_progress, message),
+                )
+                GLib.idle_add(complete, True, result.get("message", "Installation completed."))
+            except Exception as exc:
+                GLib.idle_add(append_progress, str(exc))
+                GLib.idle_add(complete, False, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+        progress_dialog.show_all()
+        progress_dialog.run()
+        progress_dialog.destroy()
+
+        result_dialog = Gtk.MessageDialog(
+            transient_for=self, flags=Gtk.DialogFlags.MODAL,
+            message_type=Gtk.MessageType.INFO if outcome["ok"] else Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.CLOSE,
+            text="Debian installation completed" if outcome["ok"] else "Installation failed",
+        )
+        result_dialog.format_secondary_text(
+            outcome["message"] + (
+                "\n\nRemove the ISO and reboot into the installed system."
+                if outcome["ok"] else
+                "\n\nThe installer stopped. Review the error before retrying."
+            )
+        )
+        result_dialog.run()
+        result_dialog.destroy()
+
 
 
 def main() -> int:

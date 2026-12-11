@@ -20,19 +20,24 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: smbdkv-iso-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Compile installer Python modules
+        run: |
+          python3 -m py_compile installer/gui/*.py installer/backend/*.py
       - name: Test GTK installer disk inventory
         run: |
           python3 -m unittest discover -s installer/gui -p 'test_*.py'
       - name: Test installer backend disk guard
         run: |
-          if [ -d installer/backend ]; then
-            python3 -m unittest discover -s installer/backend -p 'test_*.py'
-          fi
+          python3 -m unittest discover -s installer/backend -p 'test_*.py'
       - name: Build Debian 13 live ISO
         run: |
           set -Eeuo pipefail
@@ -52,12 +57,15 @@ jobs:
           docker cp smbdkv-live-build:/workspace/dist/smbkdv-os-debian13-amd64.iso "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
           docker rm smbdkv-live-build
           test -s "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
-          sha256sum "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
+          sha256sum "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso" > "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso.sha256"
+          cat "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso.sha256"
           ls -lh "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:
           name: smbdkv-os-debian13-amd64
-          path: dist/smbkdv-os-debian13-amd64.iso
+          path: |
+            dist/smbkdv-os-debian13-amd64.iso
+            dist/smbkdv-os-debian13-amd64.iso.sha256
           if-no-files-found: error
           retention-days: 14

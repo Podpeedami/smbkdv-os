@@ -24,6 +24,8 @@ class Disk:
     has_swap: bool
     eligible: bool
     reason: str
+    wwn: str = ""
+    major_minor: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -59,7 +61,7 @@ def inventory() -> list[Disk]:
     """List whole disks and explain why a disk is not a safe install target."""
     raw = json.loads(_run(
         "lsblk", "--json", "--bytes", "--paths",
-        "--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,FSTYPE,MOUNTPOINTS"
+        "--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,TRAN,RM,RO,MAJ:MIN,FSTYPE,MOUNTPOINTS"
     ))
     system_disks = _root_disks()
     disks: list[Disk] = []
@@ -76,7 +78,8 @@ def inventory() -> list[Disk]:
 
             collect(node)
             mounted = any(
-                bool(item.get("mountpoints")) or bool(item.get("mountpoint"))
+                any(point for point in (item.get("mountpoints") or []))
+                or bool(item.get("mountpoint"))
                 for item in descendants
             )
             has_swap = any(
@@ -100,6 +103,12 @@ def inventory() -> list[Disk]:
                 reasons.append("removable media is not supported")
             if read_only:
                 reasons.append("device is read-only")
+            if not str(node.get("serial") or "").strip() and not str(node.get("wwn") or "").strip():
+                reasons.append("stable serial/WWN is not reported")
+            if not str(node.get("maj:min") or "").strip():
+                reasons.append("major:minor identity is unavailable")
+            if int(node.get("size") or 0) < 16 * 1024**3:
+                reasons.append("system disk must be at least 16 GiB")
             eligible = not reasons
             disks.append(Disk(
                 path=path,
@@ -115,6 +124,8 @@ def inventory() -> list[Disk]:
                 has_swap=has_swap,
                 eligible=eligible,
                 reason="; ".join(reasons) if reasons else "available",
+                wwn=str(node.get("wwn") or "").strip(),
+                major_minor=str(node.get("maj:min") or "").strip(),
             ))
         for child in children:
             walk(child)

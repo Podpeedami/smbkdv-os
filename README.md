@@ -14,7 +14,7 @@ The goal is a bootable installer ISO for Proxmox and physical x86_64 systems. Th
 
 **Early development.** The installer is transitioning from Debian Installer to a Debian Live environment that starts the SMBKDV GTK interface automatically.
 
-The live image contains a minimal X11/Openbox session, LightDM autologin for the dedicated live user, and the GTK disk-selection frontend. The frontend inventories disks and blocks obvious unsafe targets. It does **not** partition, format, install Debian, or write to disks yet. This first live-image milestone is intended to validate boot and UI behavior in Proxmox before adding the installation backend.
+The live image contains a minimal X11/Openbox session, LightDM autologin, a read-only disk inventory/preflight service, and a separate typed root-owned install executor. The GUI requires the operator to select a target disk, review its identity and partition plan, and type the exact device path before destructive work. The executor revalidates the target before each stage, partitions only that disk, installs Debian 13 and GRUB, then enables a first-boot service that installs Docker, the host disk agent, and SMB Manager. Additional disks and the Live medium must remain untouched.
 
 ## Planned installation
 
@@ -34,7 +34,7 @@ The live image contains a minimal X11/Openbox session, LightDM autologin for the
 
 ## Safety
 
-The current graphical frontend is read-only. It does not modify any disk. The future backend must require explicit confirmation and independently revalidate the selected device. Additional data disks must remain untouched throughout installation and first boot.
+The installer is destructive only after explicit exact-path confirmation and root-side identity revalidation. The ISO and backend are experimental until disposable BIOS/UEFI VM tests verify the system disk install, reboot, first-boot provisioning, and unchanged second data disk. Additional data disks must remain untouched throughout installation and first boot.
 
 ## Repository layout
 
@@ -44,3 +44,7 @@ The current graphical frontend is read-only. It does not modify any disk. The fu
 - `scripts/` — first-boot and post-install setup
 - `systemd/` — host-side service units
 - `.github/workflows/` — CI build and test workflow
+
+## Installation guide
+
+See [docs/install.md](docs/install.md) for the experimental installer workflow and the required Proxmox BIOS/UEFI acceptance checks.

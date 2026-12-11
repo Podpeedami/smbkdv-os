@@ -16,3 +16,9 @@ ca-certificates
 curl
 gnupg
 sudo
+openssl
+tzdata
+debootstrap
+dosfstools
+e2fsprogs
+parted

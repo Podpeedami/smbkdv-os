@@ -40,14 +40,30 @@ lb config \
   --debian-installer false
 
 echo "==> Adding SMBKDV graphical installer"
-mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer
+mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer/backend config/includes.chroot/opt/smbkdv-installer/provisioning config/includes.chroot/usr/local/lib/smbkdv-installer config/includes.chroot/etc/systemd/system/multi-user.target.wants
 cp "$ROOT_DIR/installer/live-build/package-lists/smbkdv.list.chroot" config/package-lists/
 cp -a "$ROOT_DIR/installer/gui/." config/includes.chroot/opt/smbkdv-installer/
+cp "$ROOT_DIR/scripts/install-smbkdv.sh" config/includes.chroot/opt/smbkdv-installer/provisioning/
+cp "$ROOT_DIR/systemd/smbkdv-firstboot.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
+cp -a "$ROOT_DIR/installer/backend/install_plan.py" config/includes.chroot/opt/smbkdv-installer/backend/
+cp -a "$ROOT_DIR/installer/backend/disk_guard.py" "$ROOT_DIR/installer/backend/installer_service.py" "$ROOT_DIR/installer/backend/disk_operations.py" "$ROOT_DIR/installer/backend/debian_bootstrap.py" "$ROOT_DIR/installer/backend/installer_executor.py" config/includes.chroot/usr/local/lib/smbkdv-installer/
+ln -sfn ../smbkdv-installer-preflight.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-preflight.service
+ln -sfn ../smbkdv-installer-install.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-install.service
 cp -a "$ROOT_DIR/installer/live-build/includes.chroot/." config/includes.chroot/
 chmod 0755 config/includes.chroot/usr/local/bin/smbkdv-installer
 
 echo "==> Building live ISO"
 lb build
+
+echo "==> Verifying required partitioning tools in the Live filesystem"
+if [[ ! -x "$BUILD_DIR/chroot/usr/sbin/partprobe" && ! -x "$BUILD_DIR/chroot/sbin/partprobe" ]]; then
+  echo "partprobe is missing from the Live filesystem; ensure the parted package is included." >&2
+  exit 1
+fi
+if [[ ! -x "$BUILD_DIR/chroot/usr/sbin/sfdisk" && ! -x "$BUILD_DIR/chroot/sbin/sfdisk" ]]; then
+  echo "sfdisk is missing from the Live filesystem; ensure util-linux is included." >&2
+  exit 1
+fi
 
 ISO="$BUILD_DIR/live-image-amd64.hybrid.iso"
 if [[ ! -s "$ISO" ]]; then

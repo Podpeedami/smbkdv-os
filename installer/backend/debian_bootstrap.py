@@ -151,7 +151,7 @@ def bootstrap_debian(
 
         verify()
         include = [
-            "linux-image-amd64", "systemd-sysv", "systemd-networkd", "sudo",
+            "linux-image-amd64", "systemd", "systemd-sysv", "sudo",
             "openssh-server", "ca-certificates", "curl", "gnupg", "locales",
             "keyboard-configuration", "tzdata", "grub-common",
         ]
@@ -215,7 +215,7 @@ def bootstrap_debian(
         noninteractive = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
         _run(run, ["chroot", str(root), "apt-get", "update"], env=noninteractive)
         _run(run, ["chroot", str(root), "apt-get", "install", "-y",
-                   "linux-image-amd64", "systemd-sysv", "systemd-networkd",
+                   "linux-image-amd64", "systemd", "systemd-sysv",
                    "sudo", "openssh-server", "ca-certificates", "curl",
                    "gnupg", "locales", "keyboard-configuration"], env=noninteractive)
 

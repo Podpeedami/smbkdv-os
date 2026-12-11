@@ -70,8 +70,18 @@ def _run(
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
     except (OSError, subprocess.CalledProcessError) as exc:
-        detail = getattr(exc, "stderr", None) or str(exc)
-        raise BootstrapError(f"{argv[0]} failed: {detail}") from exc
+        stderr = getattr(exc, "stderr", None)
+        stdout = getattr(exc, "stdout", None)
+        details = []
+        if stderr:
+            details.append(f"stderr: {stderr.strip()}")
+        if stdout:
+            details.append(f"stdout: {stdout.strip()}")
+        if not details:
+            details.append(str(exc))
+        returncode = getattr(exc, "returncode", None)
+        code = f" (exit {returncode})" if returncode is not None else ""
+        raise BootstrapError(f"{argv[0]} failed{code}: " + " | ".join(details)) from exc
 
 
 def _write(root: Path, relative: str, content: str, mode: int = 0o644) -> None:
@@ -148,7 +158,7 @@ def bootstrap_debian(
         # Install the boot-mode-specific GRUB package only after debconf has
         # been preseeded for the exact non-interactive target layout.
         _run(run, [
-            "debootstrap", "--arch=amd64", "--variant=minbase",
+            "debootstrap", "--verbose", "--arch=amd64", "--variant=minbase",
             "--include=" + ",".join(include), "trixie", str(root),
             "http://deb.debian.org/debian",
         ], env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))

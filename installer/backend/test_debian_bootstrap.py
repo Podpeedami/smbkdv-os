@@ -80,6 +80,28 @@ class DebianBootstrapTests(unittest.TestCase):
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test"], commands)
         self.assertTrue(any("systemd-networkd" in arg for cmd in commands for arg in cmd))
 
+
+    def test_debootstrap_failure_includes_stdout_and_stderr(self):
+        calls = []
+        def run(argv, **kwargs):
+            calls.append(argv)
+            if argv[0] == "debootstrap":
+                raise subprocess.CalledProcessError(
+                    1, argv, output="retrieving Release\n",
+                    stderr="Could not resolve deb.debian.org\n",
+                )
+            return SimpleNamespace(stdout="", stderr="")
+        with self.assertRaisesRegex(BootstrapError, "Could not resolve deb.debian.org"):
+            bootstrap_debian(
+                self.identity, self.config,
+                revalidate=lambda **_kwargs: self.identity,
+                run=run, mount_root="/tmp/smbkdv-bootstrap-diagnostic",
+                provisioning_dir=self.provisioning.name,
+            )
+        debootstrap = next(cmd for cmd in calls if cmd[0] == "debootstrap")
+        self.assertIn("--verbose", debootstrap)
+        self.assertEqual(debootstrap[-1], "http://deb.debian.org/debian")
+
     def test_successful_uefi_setup_installs_removable_grub_and_enables_dhcp(self):
         calls = []
         def run(argv, **kwargs):

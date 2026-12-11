@@ -21,3 +21,4 @@ tzdata
 debootstrap
 dosfstools
 e2fsprogs
+parted

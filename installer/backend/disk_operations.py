@@ -131,7 +131,7 @@ def partition_and_format(
 
     result = _run_checked(
         run,
-        ["lsblk", "--json", "--paths", "--output", "PATH,TYPE", expected.path],
+        ["lsblk", "--json", "--tree", "--paths", "--output", "PATH,TYPE", expected.path],
     )
     try:
         tree = json.loads(result.stdout).get("blockdevices") or []

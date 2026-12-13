@@ -15,14 +15,16 @@ echo "==> Installing Debian dependencies"
 apt-get update
 apt-get install -y ca-certificates curl gnupg openssl python3 iproute2 util-linux gdisk parted e2fsprogs
 
-echo "==> Installing Docker Engine from the official Docker repository"
-install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
-chmod a+r /etc/apt/keyrings/docker.asc
-. /etc/os-release
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
-apt-get update
-apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+echo "==> Installing Docker Engine and Compose from Debian packages"
+# Prefer Debian's docker.io stack. It is the tested configuration on Debian 13
+# and avoids mixing docker.io/containerd with Docker CE's containerd.io package.
+if ! command -v docker >/dev/null 2>&1; then
+  apt-get install -y docker.io docker-compose
+elif ! docker compose version >/dev/null 2>&1; then
+  apt-get install -y docker-compose
+fi
+command -v docker >/dev/null 2>&1
+docker compose version
 systemctl enable --now docker
 
 echo "==> Creating persistent directories"
@@ -95,7 +97,7 @@ done
 curl -fsS http://127.0.0.1:8080/healthz >/dev/null
 
 install -d -m 0755 /var/lib/smbkdv-os
-printf 'provisioned_at=%s\\n' "$(date --iso-8601=seconds)" > /var/lib/smbkdv-os/provisioned
+printf 'provisioned_at=%s\n' "$(date --iso-8601=seconds)" > /var/lib/smbkdv-os/provisioned
 chmod 0600 /var/lib/smbkdv-os/provisioned
 
 echo

@@ -6,6 +6,9 @@ import argparse
 import hmac
 import json
 import os
+import re
+import urllib.error
+import urllib.request
 import shutil
 import socket
 import subprocess
@@ -185,6 +188,83 @@ def management_details() -> dict:
     }
 
 
+SMB_API = "http://127.0.0.1:8082"
+SMB_ROUTES = {
+    "GET": (re.compile(r"^/api/(?:info|storages|storages/stats|disks|users|groups|shares)$"),),
+    "POST": (
+        re.compile(r"^/api/(?:users|groups|shares)$"),
+        re.compile(r"^/api/groups/[A-Za-z0-9._-]{1,32}/members$"),
+    ),
+    "PUT": (
+        re.compile(r"^/api/users/[A-Za-z0-9._-]{1,32}/password$"),
+        re.compile(r"^/api/shares/[A-Za-z0-9._-]{1,64}/(?:settings|access|groups)$"),
+    ),
+    "DELETE": (
+        re.compile(r"^/api/users/[A-Za-z0-9._-]{1,32}$"),
+        re.compile(r"^/api/groups/[A-Za-z0-9._-]{1,32}$"),
+        re.compile(r"^/api/groups/[A-Za-z0-9._-]{1,32}/members/[A-Za-z0-9._-]{1,32}$"),
+        re.compile(r"^/api/shares/[A-Za-z0-9._-]{1,64}$"),
+        re.compile(r"^/api/shares/[A-Za-z0-9._-]{1,64}/access/[A-Za-z0-9._-]{1,32}$"),
+        re.compile(r"^/api/shares/[A-Za-z0-9._-]{1,64}/groups/[A-Za-z0-9._-]{1,32}$"),
+    ),
+}
+
+
+def proxy_smb_api(handler: BaseHTTPRequestHandler, method: str) -> bool:
+    parsed = urlparse(handler.path)
+    if not parsed.path.startswith("/api/smb/"):
+        return False
+    upstream_path = parsed.path[len("/api/smb"):]
+    allowed = any(pattern.fullmatch(upstream_path) for pattern in SMB_ROUTES.get(method, ()))
+    if not allowed or parsed.query:
+        handler.send_bytes(404, "application/json; charset=utf-8", b'{"error":"unsupported endpoint"}')
+        return True
+    expected = os.environ.get("ADMIN_TOKEN", "")
+    supplied = handler.headers.get("X-Admin-Token", "")
+    if not expected or not hmac.compare_digest(supplied, expected):
+        handler.send_bytes(401, "application/json; charset=utf-8", b'{"error":"unauthorized"}')
+        return True
+    body = b""
+    if method in {"POST", "PUT"}:
+        try:
+            length = int(handler.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if length < 0 or length > 65536:
+            handler.send_bytes(413, "application/json; charset=utf-8", b'{"error":"request body too large"}')
+            return True
+        body = handler.rfile.read(length) if length else b""
+        if body:
+            try:
+                json.loads(body)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid JSON"}')
+                return True
+    request = urllib.request.Request(
+        SMB_API + upstream_path,
+        data=body if method in {"POST", "PUT"} else None,
+        headers={"X-Admin-Token": expected, "Content-Type": "application/json", "Accept": "application/json"},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            payload = response.read(1024 * 1024 + 1)
+            status = response.status
+            content_type = response.headers.get("Content-Type", "application/json; charset=utf-8")
+    except urllib.error.HTTPError as exc:
+        payload = exc.read(1024 * 1024 + 1)
+        status = exc.code
+        content_type = exc.headers.get("Content-Type", "application/json; charset=utf-8")
+    except (OSError, TimeoutError):
+        handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"SMB Manager is unavailable"}')
+        return True
+    if len(payload) > 1024 * 1024:
+        handler.send_bytes(502, "application/json; charset=utf-8", b'{"error":"upstream response too large"}')
+        return True
+    handler.send_bytes(status, content_type, payload)
+    return True
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SMBKDV-Dashboard/0.1"
     sys_version = ""
@@ -203,7 +283,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self) -> None:
+        if not proxy_smb_api(self, "POST"):
+            self.send_bytes(404, "text/plain; charset=utf-8", b"not found\n")
+
+    def do_PUT(self) -> None:
+        if not proxy_smb_api(self, "PUT"):
+            self.send_bytes(404, "text/plain; charset=utf-8", b"not found\n")
+
+    def do_DELETE(self) -> None:
+        if not proxy_smb_api(self, "DELETE"):
+            self.send_bytes(404, "text/plain; charset=utf-8", b"not found\n")
+
     def do_GET(self) -> None:
+        if proxy_smb_api(self, "GET"):
+            return
         path = urlparse(self.path).path
         if path == "/healthz":
             self.send_bytes(200, "text/plain; charset=utf-8", b"ok\n")

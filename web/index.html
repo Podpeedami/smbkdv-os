@@ -7,7 +7,7 @@
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--panel2:#172438;--line:#26364d;--text:#e7edf5;--muted:#91a1b7;--accent:#59b7a4;--good:#43c58a;--warn:#e5b65c;--bad:#ed7777}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-.layout{min-height:100vh;display:grid;grid-template-columns:240px 1fr}.side{background:#0e1929;border-right:1px solid var(--line);padding:24px 16px}.brand{font-size:20px;font-weight:750;letter-spacing:.3px;padding:0 12px 24px}.brand span{color:var(--accent)}.nav{display:grid;gap:6px}.nav div{padding:10px 12px;border-radius:9px;color:var(--muted)}.nav .active{background:#1b3042;color:var(--text)}.nav small{display:block;color:#70839c;margin:18px 12px 4px;text-transform:uppercase;letter-spacing:1px;font-size:10px}
+.layout{min-height:100vh;display:grid;grid-template-columns:240px 1fr}.side{background:#0e1929;border-right:1px solid var(--line);padding:24px 16px}.brand{font-size:20px;font-weight:750;letter-spacing:.3px;padding:0 12px 24px}.brand span{color:var(--accent)}.nav{display:grid;gap:6px}.nav button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;cursor:pointer}.nav button:hover,.nav .active{background:#1b3042;color:var(--text)}.nav small{display:block;color:#70839c;margin:18px 12px 4px;text-transform:uppercase;letter-spacing:1px;font-size:10px}
 main{padding:30px;max-width:1500px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:26px}.eyebrow{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1.3px}.title{font-size:28px;font-weight:700;margin:3px 0}.sub{color:var(--muted)}.pill{border:1px solid var(--line);border-radius:20px;padding:7px 12px;color:var(--muted);font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;min-width:0}.card h3{margin:0 0 14px;font-size:14px;color:var(--muted);font-weight:550}.metric{font-size:25px;font-weight:700}.hint{font-size:12px;color:var(--muted);margin-top:5px}.section{margin-top:18px}.sectionhead{font-size:17px;font-weight:650;margin:0 0 12px}.wide{grid-column:span 2}.statuslist{display:grid;gap:0}.statusrow{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.statusrow:last-child{border:0}.state{font-size:12px;border-radius:20px;padding:3px 9px;background:#253349;color:var(--muted)}.state.active{background:#153b32;color:#77ddb1}.state.failed,.state.inactive{background:#40252b;color:#f19a9a}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:550}td{overflow-wrap:anywhere}.empty{color:var(--muted);padding:14px 0}.bar{height:7px;background:#26364d;border-radius:10px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;background:var(--accent);width:0}.login{position:fixed;inset:0;background:#07101deF;display:grid;place-items:center;padding:20px}.loginbox{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:26px}.loginbox h2{margin:0 0 6px}.loginbox p{color:var(--muted);margin:0 0 18px}.loginbox input{width:100%;background:#0b1524;border:1px solid var(--line);border-radius:8px;padding:12px;color:var(--text);font:inherit}.loginbox button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:8px;background:var(--accent);color:#061410;font-weight:700;font:inherit;cursor:pointer}.error{color:#f19a9a;font-size:12px;margin-top:10px}.hidden{display:none}.foot{color:var(--muted);font-size:11px;margin-top:22px}
@@ -17,11 +17,11 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <body>
 <div class="layout">
 <aside class="side"><div class="brand">SMB<span>KDV</span> OS</div><nav class="nav">
-<div class="active">◈ Обзор</div><small>Хранилище</small><div>▤ Диски</div><div>▧ Общие папки</div><div>♙ Пользователи</div><small>Система</small><div>⚙ Службы</div><div>▦ Docker</div><div>⌁ Сеть</div><div>↻ Обновления</div><div>≡ Журналы</div>
+<button class="active" data-view="overview">◈ Обзор</button><small>Хранилище</small><button data-view="storage">▤ Диски</button><button data-view="shares">▧ Общие папки</button><button data-view="users">♙ Пользователи</button><button data-view="groups">♟ Группы</button><small>Система</small><button data-view="services">⚙ Службы</button><button data-view="docker">▦ Docker</button><button data-view="network">⌁ Сеть</button><button data-view="updates">↻ Обновления</button><button data-view="logs">≡ Журналы</button>
 </nav></aside>
 <main>
 <header class="top"><div><div class="eyebrow">Панель управления сервером</div><div class="title" id="hostname">SMBKDV OS</div><div class="sub" id="os">Подключение к серверу…</div></div><div class="pill" id="updated">Ожидание данных</div></header>
-<section class="grid">
+<div id="overviewContent"><section class="grid">
 <div class="card"><h3>Время работы</h3><div class="metric" id="uptime">—</div><div class="hint">С момента последней загрузки</div></div>
 <div class="card"><h3>Оперативная память</h3><div class="metric" id="memory">—</div><div class="bar"><i id="memorybar"></i></div><div class="hint" id="memoryhint">—</div></div>
 <div class="card"><h3>Средняя нагрузка</h3><div class="metric" id="load">—</div><div class="hint">За 1 / 5 / 15 минут</div></div>
@@ -36,6 +36,13 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
   <p class="hint">Файловые системы, сетевые интерфейсы, дополнительные службы, доступные обновления и последние записи журнала.</p>
   <button id="detailsbtn" style="margin:12px 0;padding:9px 14px;border:0;border-radius:8px;background:var(--accent);color:#061410;font-weight:650;cursor:pointer">Загрузить данные</button>
   <div id="details" class="empty">Данные загружаются только по запросу.</div>
+</section>
+</div>
+<section id="adminview" class="hidden">
+  <div class="card">
+    <div class="sectionhead" id="viewTitle">Управление</div>
+    <div id="viewBody" class="empty">Выберите раздел.</div>
+  </div>
 </section>
 <div class="foot">SMBKDV OS · локальная панель управления · <span id="refresh">Автообновление каждые 10 секунд</span></div>
 </main></div>
@@ -68,6 +75,84 @@ async function loadDetails(){
   }catch(e){$("details").textContent="Не удалось загрузить данные: "+e.message}
 }
 $("detailsbtn").onclick=loadDetails;
+
+const navButtons=[...document.querySelectorAll("[data-view]")];
+let currentView="overview";
+const api=async(path,method="GET",data=null)=>{
+  if(!token)throw Error("Требуется вход");
+  const opts={method,headers:{"X-Admin-Token":token}};
+  if(data!==null){opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(data)}
+  const r=await fetch("/api/smb"+path,opts);
+  const raw=await r.text();let result={};try{result=raw?JSON.parse(raw):{}}catch{result={detail:raw}}
+  if(!r.ok)throw Error(result.detail||result.error||("HTTP "+r.status));
+  return result;
+};
+const esc=v=>String(v??"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function table(headers,rows){return rows.length?'<div style="overflow:auto"><table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>':'<div class="empty">Пока нет записей.</div>'}
+function actionButton(label,action,style=""){return '<button data-action="'+esc(action)+'" style="padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);cursor:pointer;'+style+'">'+esc(label)+'</button>'}
+function input(name,label,type="text",placeholder=""){return '<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">'+esc(label)+'<input name="'+esc(name)+'" type="'+type+'" placeholder="'+esc(placeholder)+'" required style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text);font:inherit"></label>'}
+function formBox(id,fields,submit){return '<form id="'+id+'" style="display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:12px 0">'+fields.join("")+'<button style="padding:9px 14px;border:0;border-radius:7px;background:var(--accent);color:#061410;font-weight:650;cursor:pointer">'+esc(submit)+'</button></form>'}
+async function loadView(view){
+ currentView=view;
+ $("overviewContent").classList.toggle("hidden",view!=="overview");
+ $("adminview").classList.toggle("hidden",view==="overview");
+ navButtons.forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+ const titles={storage:"Диски и хранилища",shares:"Общие папки SMB",users:"Пользователи SMB",groups:"Группы SMB",services:"Системные службы",docker:"Docker",network:"Сеть",updates:"Обновления Debian",logs:"Системный журнал"};
+ $("viewTitle").textContent=titles[view]||"Управление";
+ $("viewBody").innerHTML='<div class="empty">Загрузка…</div>';
+ try{
+  if(view==="shares"){
+   const [shares,storages,users,groups]=await Promise.all([api("/api/shares"),api("/api/storages"),api("/api/users"),api("/api/groups")]);
+   const names=Object.keys(shares||{});
+   const rows=names.map(n=>{const s=shares[n];return [esc(n),esc(s.path),esc(s.storage||"primary"),esc(s.comment||""),esc(s.guest?"Гостевой":"По пользователям"),actionButton("Удалить","del-share:"+n)]});
+   const storageOpts=(storages||[]).map(s=>'<option value="'+esc(s.id||s.storage_id||s.name)+'">'+esc(s.name||s.id||s.storage_id)+'</option>').join("");
+   const userOpts=(users||[]).map(u=>'<option value="'+esc(typeof u==="string"?u:u.username)+'">'+esc(typeof u==="string"?u:u.username)+'</option>').join("");
+   const groupOpts=(groups||[]).map(g=>'<option value="'+esc(g.name||g)+'">'+esc(g.name||g)+'</option>').join("");
+   $("viewBody").innerHTML='<h3>Создать общую папку</h3>'+formBox("shareCreate",[input("name","Имя ресурса"),'<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Хранилище<select name="storage" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+storageOpts+'</select></label>',input("path","Путь внутри хранилища","text","пусто — папка с именем ресурса"),input("comment","Описание")],"Создать SMB-ресурс")+
+   table(["Имя","Путь","Хранилище","Описание","Доступ","Действие"],rows)+
+   '<h3 class="section">Выдать доступ пользователю</h3>'+formBox("shareAccess",['<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Ресурс<select name="share" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+names.map(n=>'<option>'+esc(n)+'</option>').join("")+'</select></label>','<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Пользователь<select name="username" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+userOpts+'</select></label>','<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Права<select name="access" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)"><option>RO</option><option>RW</option></select></label>'],"Сохранить доступ")+
+   '<p class="hint">Права RO — чтение, RW — чтение и запись. Удаление ресурса удаляет только его запись Samba, файлы остаются на диске.</p>';
+   $("shareCreate").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/shares","POST",d);await loadView("shares")}catch(x){alert(x.message)}};
+   $("shareAccess").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/shares/"+encodeURIComponent(d.share)+"/access","PUT",{username:d.username,access:d.access});alert("Доступ обновлён");await loadView("shares")}catch(x){alert(x.message)}};
+  }else if(view==="users"){
+   const users=await api("/api/users");
+   $("viewBody").innerHTML='<h3>Создать пользователя Samba</h3>'+formBox("userCreate",[input("username","Имя пользователя"),input("password","Пароль","password")],"Создать пользователя")+table(["Пользователь","Действия"],(users||[]).map(u=>{const n=typeof u==="string"?u:u.username;return[esc(n),actionButton("Сменить пароль","pw-user:"+n)+" "+actionButton("Удалить","del-user:"+n)]}));
+   $("userCreate").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/users","POST",d);await loadView("users")}catch(x){alert(x.message)}};
+  }else if(view==="groups"){
+   const [groups,users]=await Promise.all([api("/api/groups"),api("/api/users")]);
+   $("viewBody").innerHTML='<h3>Создать группу</h3>'+formBox("groupCreate",[input("name","Имя группы")],"Создать группу")+table(["Группа","Участники","Действия"],(groups||[]).map(g=>[esc(g.name||g),esc((g.members||[]).join(", ")),actionButton("Добавить участника","add-member:"+g.name)]))+
+   '<h3 class="section">Добавить пользователя в группу</h3>'+formBox("memberAdd",['<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Группа<select name="group" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+groups.map(g=>'<option>'+esc(g.name||g)+'</option>').join("")+'</select></label>','<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Пользователь<select name="username" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+users.map(u=>'<option>'+esc(typeof u==="string"?u:u.username)+'</option>').join("")+'</select></label>'],"Добавить");
+   $("groupCreate").onsubmit=async e=>{e.preventDefault();try{await api("/api/groups","POST",Object.fromEntries(new FormData(e.target)));await loadView("groups")}catch(x){alert(x.message)}};
+   $("memberAdd").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/groups/"+encodeURIComponent(d.group)+"/members","POST",{username:d.username});await loadView("groups")}catch(x){alert(x.message)}};
+  }else if(view==="storage"){
+   const [storages,disks,stats]=await Promise.all([api("/api/storages"),api("/api/disks"),api("/api/storages/stats")]);
+   $("viewBody").innerHTML='<h3>Подключённые хранилища</h3>'+table(["Имя","Путь","UUID","Файловая система"],(storages||[]).map(s=>[esc(s.name||s.id),esc(s.path||s.mountpoint),esc(s.uuid||""),esc(s.filesystem||"")]))+
+   '<h3 class="section">Накопители</h3>'+table(["Устройство","Модель","Размер","Состояние"],(disks.devices||[]).map(d=>[esc(d.path||d.device),esc(d.model),fmtBytes(d.size_bytes||d.size||0),esc(d.state||d.status||"Обнаружен")]))+
+   '<h3 class="section">Использование места</h3><pre style="white-space:pre-wrap">'+esc(JSON.stringify(stats,null,2))+'</pre>'+
+   '<p class="hint">Подготовка, переразметка и форматирование дисков пока намеренно не доступны в этой панели. Никакие данные не будут затронуты при просмотре.</p>';
+  }else if(["services","docker","network","updates","logs"].includes(view)){
+   const d=await api("/api/details");
+   if(view==="network")$("viewBody").innerHTML=table(["Интерфейс","Состояние","MAC","IP"],(d.network_interfaces||[]).map(n=>[esc(n.name),esc(n.state),esc(n.mac),(n.addresses||[]).map(esc).join(", ")]));
+   if(view==="services")$("viewBody").innerHTML=table(["Служба","Состояние"],Object.entries(d.systemd_units||{}).map(([k,v])=>[esc(k),state(v)]));
+   if(view==="docker"){const s=await refreshStatus();$("viewBody").innerHTML=table(["Контейнер","Образ","Состояние","Порты"],(s.containers||[]).map(x=>[esc(x.name),esc(x.image),esc(x.status),esc(x.ports)]));}
+   if(view==="updates")$("viewBody").innerHTML='<h3>Доступные обновления: '+esc(d.available_updates)+'</h3><p class="hint">Список рассчитан через безопасный apt-get -s upgrade. Установка пакетов будет добавлена отдельно с предварительным просмотром и подтверждением.</p>';
+   if(view==="logs")$("viewBody").innerHTML='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto;background:#0b1524;padding:12px;border-radius:8px;font-size:11px">'+(d.recent_logs||[]).map(esc).join("\n")+'</pre>';
+  }
+ }catch(e){$("viewBody").innerHTML='<div class="error">'+esc(e.message)+'</div>'}
+}
+async function refreshStatus(){const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(!r.ok)throw Error("Системная информация недоступна");return r.json()}
+navButtons.forEach(b=>b.addEventListener("click",()=>loadView(b.dataset.view)));
+$("viewBody").addEventListener("click",async e=>{
+ const b=e.target.closest("[data-action]");if(!b)return;
+ const [action,name]=b.dataset.action.split(":");
+ try{
+  if(action==="del-share"&&confirm("Удалить SMB-ресурс "+name+"? Файлы останутся на диске.")){await api("/api/shares/"+encodeURIComponent(name),"DELETE");await loadView("shares")}
+  if(action==="del-user"&&confirm("Удалить пользователя "+name+"? Это удалит его SMB-учётную запись и права доступа.")){await api("/api/users/"+encodeURIComponent(name),"DELETE");await loadView("users")}
+  if(action==="pw-user"){const password=prompt("Новый пароль для "+name);if(password){await api("/api/users/"+encodeURIComponent(name)+"/password","PUT",{password});alert("Пароль изменён")}}
+  if(action==="add-member"){const username=prompt("Имя существующего пользователя для группы "+name);if(username){await api("/api/groups/"+encodeURIComponent(name)+"/members","POST",{username});await loadView("groups")}}
+ }catch(x){alert(x.message)}
+});
+
 if(token)refresh();setInterval(refresh,10000);
 </script>
 </body></html>

@@ -101,5 +101,7 @@ chmod 0600 /var/lib/smbkdv-os/provisioned
 echo
 echo "SMBKDV OS setup completed."
 echo "Web interface: http://$(hostname -I | awk '{print $1}'):8082"
-echo "SMBKDV OS dashboard: http://$(hostname -I | cut -d\x27 \x27 -f1):8080"
+SERVER_IP=$(hostname -I)
+SERVER_IP=${SERVER_IP%% *}
+echo "SMBKDV OS dashboard: http://${SERVER_IP}:8080"
 echo "Admin token is stored in $APP_DIR/.env (root-readable only)."

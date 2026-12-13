@@ -295,7 +295,7 @@ def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
         handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"confirmation mismatch"}')
         return True
     if path.endswith("/service"):
-        allowed = {"smbd.service", "nmbd.service", "smbkdv-dashboard.service"}
+        allowed = {"smbd.service", "nmbd.service"}
         if name not in allowed:
             handler.send_bytes(403, "application/json; charset=utf-8", b'{"error":"service is not manageable"}')
             return True

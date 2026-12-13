@@ -129,6 +129,62 @@ def system_status() -> dict:
     }
 
 
+def management_details() -> dict:
+    """Read-only extended inventory for the dashboard's management pages."""
+    status = system_status()
+    filesystems = []
+    def walk(nodes):
+        for node in nodes or []:
+            for mountpoint in node.get("mountpoints") or []:
+                if not mountpoint:
+                    continue
+                try:
+                    usage = shutil.disk_usage(mountpoint)
+                    filesystems.append({
+                        "device": node.get("path") or node.get("name", ""),
+                        "mountpoint": mountpoint,
+                        "total_bytes": usage.total,
+                        "used_bytes": usage.used,
+                        "free_bytes": usage.free,
+                    })
+                except OSError:
+                    continue
+            walk(node.get("children"))
+    walk(status.get("disks", []))
+
+    network = []
+    raw_links = command(["/usr/sbin/ip", "-j", "address", "show"])
+    if raw_links:
+        try:
+            for link in json.loads(raw_links):
+                network.append({
+                    "name": link.get("ifname", ""),
+                    "state": link.get("operstate", "unknown"),
+                    "mac": link.get("address", ""),
+                    "addresses": [a.get("local", "") for a in link.get("addr_info", []) if a.get("local")],
+                })
+        except (json.JSONDecodeError, TypeError):
+            pass
+
+    unit_names = [
+        "smbd.service", "nmbd.service", "docker.service",
+        "smb-disk-agent.service", "smb-disk-mount-root.service",
+        "smbkdv-dashboard.service",
+    ]
+    units = {name: service_state(name) for name in unit_names}
+    logs = command(["/usr/bin/journalctl", "-n", "80", "--no-pager", "-o", "short-iso"], timeout=8.0)
+    updates_raw = command(["/usr/bin/apt-get", "-s", "upgrade"], timeout=12.0)
+    updates = sum(1 for line in updates_raw.splitlines() if line.startswith("Inst "))
+    return {
+        "filesystems": filesystems,
+        "network_interfaces": network,
+        "systemd_units": units,
+        "recent_logs": logs.splitlines()[-80:],
+        "available_updates": updates,
+        "sampled_at": int(time.time()),
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SMBKDV-Dashboard/0.1"
     sys_version = ""
@@ -157,6 +213,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_bytes(200, "text/html; charset=utf-8", INDEX.read_bytes())
             except OSError:
                 self.send_bytes(500, "text/plain; charset=utf-8", b"Dashboard UI is missing\n")
+            return
+        if path == "/api/details":
+            expected = os.environ.get("ADMIN_TOKEN", "")
+            supplied = self.headers.get("X-Admin-Token", "")
+            if not expected or not hmac.compare_digest(supplied, expected):
+                self.send_bytes(401, "application/json; charset=utf-8", b'{"error":"unauthorized"}')
+                return
+            body = json.dumps(management_details(), ensure_ascii=False).encode("utf-8")
+            self.send_bytes(200, "application/json; charset=utf-8", body)
             return
         if path == "/api/status":
             expected = os.environ.get("ADMIN_TOKEN", "")

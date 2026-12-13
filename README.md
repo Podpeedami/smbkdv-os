@@ -12,7 +12,7 @@ Debian 13 based NAS appliance for SMB Manager KDV, designed for Proxmox and phys
 
 ## Project status
 
-**Experimental development.** The Debian 13 Live ISO boots into the SMBKDV GTK installer. The integrated installer can partition the explicitly selected system disk, install Debian and GRUB, and provision Docker, the host disk agent, and SMB Manager on first boot.
+**Experimental development.** The Debian 13 Live ISO boots into the SMBKDV GTK installer. The integrated installer partitions only the explicitly selected system disk, installs Debian and GRUB, then provisions the Docker Engine, host disk agent, SMB Manager, and SMBKDV OS dashboard on first boot. First-boot provisioning is retried after transient failures and is marked complete only after both web services pass their health checks.
 
 The installer is destructive only after explicit exact-device-path confirmation and root-side disk identity revalidation. The ISO remains experimental until disposable Proxmox VM acceptance tests cover BIOS and UEFI, first-boot provisioning, and an unchanged second data disk. Do not use experimental builds on systems containing valuable data.
 

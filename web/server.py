@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only SMBKDV OS web dashboard."""
+"""SMBKDV OS dashboard with authenticated, allowlisted management actions."""
 from __future__ import annotations
 
 import argparse

@@ -24,6 +24,11 @@ class DebianBootstrapTests(unittest.TestCase):
         provisioning = Path(self.provisioning.name)
         (provisioning / "install-smbkdv.sh").write_text("#!/bin/sh\n")
         (provisioning / "smbkdv-firstboot.service").write_text("[Service]\n")
+        dashboard = provisioning / "web"
+        dashboard.mkdir()
+        (dashboard / "server.py").write_text("# dashboard test fixture\\n")
+        (dashboard / "index.html").write_text("<html></html>\\n")
+        (provisioning / "smbkdv-dashboard.service").write_text("[Service]\\n")
 
     def tearDown(self):
         self.provisioning.cleanup()

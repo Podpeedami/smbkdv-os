@@ -19,6 +19,7 @@ sudo
 openssl
 tzdata
 debootstrap
+debian-archive-keyring
 dosfstools
 e2fsprogs
 parted

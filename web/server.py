@@ -89,9 +89,10 @@ def system_status() -> dict:
         except OSError:
             pass
 
+    smb_state = command(["/usr/bin/docker", "inspect", "--format={{.State.Status}}", "smb-manager"])
     services = {
         "Docker": service_state("docker.service"),
-        "SMB Manager": service_state("smb-manager.service"),
+        "SMB Manager": "active" if smb_state == "running" else ("inactive" if smb_state else "unknown"),
         "Disk agent": service_state("smb-disk-agent.service"),
         "Disk mount root": service_state("smb-disk-mount-root.service"),
         "Dashboard": "active",

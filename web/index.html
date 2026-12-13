@@ -53,7 +53,23 @@ function fmtBytes(n){if(!n)return"0 Б";const u=["Б","КБ","МБ","ГБ","ТБ
 function duration(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+" д ":"")+h+" ч "+m+" мин"}
 function state(s){return'<span class="state '+String(s).replace(/[^a-z-]/g,"")+'">'+s+"</span>"}
 function renderDisks(nodes){let rows=[];function walk(list){for(const d of list||[]){if(d.type==="disk"||d.type==="part"){let m=d.mountpoints||[];rows.push([d.path||d.name,fmtBytes(Number(d.size)||0),d.fstype||"—",d.label||"—",m.filter(Boolean).join(", ")||"—",d.model||""]);}walk(d.children)}}walk(nodes);if(!rows.length){$("disks").textContent="Нет данных о накопителях";return} $("disks").innerHTML="<table><thead><tr><th>Устройство</th><th>Размер</th><th>ФС</th><th>Метка</th><th>Точка монтирования</th><th>Модель</th></tr></thead><tbody>"+rows.map(r=>"<tr>"+r.map(v=>"<td>"+String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</td>").join("")+"</tr>").join("")+"</tbody></table>"}
-function render(d){$("hostname").textContent=d.hostname;$("os").textContent=d.os;$("uptime").textContent=duration(d.uptime_seconds);$("load").textContent=(d.load||[]).join(" / ")||"—";$("memory").textContent=fmtBytes(d.memory.used_bytes);$("memoryhint").textContent=fmtBytes(d.memory.total_bytes)+" всего · "+fmtBytes(d.memory.available_bytes)+" доступно";$("memorybar").style.width=(d.memory.total_bytes?Math.min(100,d.memory.used_bytes/d.memory.total_bytes*100):0)+"%";$("ip").textContent=(d.addresses||[]).map(x=>x.address).join(", ")||"Нет адреса";$("interfaces").textContent=(d.addresses||[]).map(x=>x.interface).join(", ");$("services").innerHTML=Object.entries(d.services||{}).map(([k,v])=>'<div class="statusrow"><span>'+k+'</span>'+state(v)+'</div>').join("");$("containers").innerHTML=d.containers.length?'<table><thead><tr><th>Контейнер</th><th>Образ</th><th>Состояние</th><th>Порты</th></tr></thead><tbody>'+d.containers.map(c=>"<tr>"+[c.name,c.image,c.status,c.ports].map(x=>"<td>"+String(x||"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</td>").join("")+"</tr>").join("")+"</tbody></table>':"Контейнеры не обнаружены";renderDisks(d.disks);$("updated").textContent="Обновлено: "+new Date(d.sampled_at*1000).toLocaleTimeString()}
+function render(d){
+ $("hostname").textContent=d.hostname;
+ $("os").textContent=d.os;
+ $("uptime").textContent=duration(d.uptime_seconds);
+ $("load").textContent=(d.load||[]).join(" / ")||"—";
+ $("memory").textContent=fmtBytes(d.memory.used_bytes);
+ $("memoryhint").textContent=fmtBytes(d.memory.total_bytes)+" всего · "+fmtBytes(d.memory.available_bytes)+" доступно";
+ $("memorybar").style.width=(d.memory.total_bytes?Math.min(100,d.memory.used_bytes/d.memory.total_bytes*100):0)+"%";
+ $("ip").textContent=(d.addresses||[]).map(x=>x.address).join(", ")||"Нет адреса";
+ $("interfaces").textContent=(d.addresses||[]).map(x=>x.interface).join(", ");
+ $("services").innerHTML=Object.entries(d.services||{}).map(([k,v])=>'<div class="statusrow"><span>'+esc(k)+'</span>'+state(v)+'</div>').join("");
+ const containers=d.containers||[];
+ const containerRows=containers.map(item=>"<tr>"+[item.name,item.image,item.status,item.ports].map(value=>"<td>"+esc(value||"—")+"</td>").join("")+"</tr>");
+ $("containers").innerHTML=containerRows.length?'<table><thead><tr><th>Контейнер</th><th>Образ</th><th>Состояние</th><th>Порты</th></tr></thead><tbody>'+containerRows.join("")+'</tbody></table>':"Контейнеры не обнаружены";
+ renderDisks(d.disks);
+ $("updated").textContent="Обновлено: "+new Date(d.sampled_at*1000).toLocaleTimeString();
+}
 async function refresh(){if(!token)return;try{const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(r.status===401){sessionStorage.removeItem("smbkdv-token");token="";$("login").classList.remove("hidden");$("error").textContent="Токен не принят";return}if(!r.ok)throw Error("HTTP "+r.status);render(await r.json());$("login").classList.add("hidden")}catch(e){$("updated").textContent="Нет связи с сервером";$("error").textContent=e.message}}
 $("loginbtn").onclick=()=>{token=$("token").value.trim();sessionStorage.setItem("smbkdv-token",token);$("error").textContent="";refresh()};$("token").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginbtn").click()});
 function esc(v){return String(v??"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}

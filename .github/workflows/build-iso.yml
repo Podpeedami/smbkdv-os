@@ -3,7 +3,7 @@ name: Build SMBKDV OS ISO
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight]
+    branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight, feature/nas-web-dashboard-v2]
     paths:
       - "installer/**"
       - "scripts/**"

@@ -23,7 +23,7 @@ INDEX = ROOT / "index.html"
 
 def command(argv: list[str], timeout: float = 4.0) -> str:
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
         return result.stdout.strip() if result.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -307,7 +307,7 @@ def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
         try:
             listed = subprocess.run(
                 ["/usr/bin/docker", "ps", "-a", "--format", "{{.Names}}"],
-                capture_output=True, text=True, timeout=8, check=False,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8, check=False,
             )
         except (OSError, subprocess.SubprocessError):
             handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"Docker is unavailable"}')
@@ -320,7 +320,7 @@ def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
             return True
         argv = ["/usr/bin/docker", action, name]
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
+        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
     except (OSError, subprocess.SubprocessError):
         handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"action execution failed"}')
         return True

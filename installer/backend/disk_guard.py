@@ -141,7 +141,10 @@ def validate_target(
     """Re-read live inventory and fail closed unless identity and safety match."""
     if run is None:
         def run(*args: str) -> str:
-            return subprocess.check_output(args, text=True, stderr=subprocess.PIPE)
+            return subprocess.check_output(
+                args, text=True, encoding="utf-8", errors="replace",
+                stderr=subprocess.PIPE,
+            )
 
     if not expected.path.startswith("/dev/") or expected.path in ("/dev", "/dev/null"):
         raise DiskSafetyError("invalid target device path")

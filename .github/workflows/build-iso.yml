@@ -16,6 +16,7 @@ on:
       - "installer/**"
       - "scripts/**"
       - "systemd/**"
+      - "web/**"
       - ".github/workflows/build-iso.yml"
 
 permissions:
@@ -39,7 +40,11 @@ jobs:
       - name: Test installer backend disk guard
         run: |
           python3 -m unittest discover -s installer/backend -p 'test_*.py'
-      - name: Test SMBKDV OS dashboard\n        run: |\n          python3 -m unittest discover -s web -p 'test_*.py'\n      - name: Build Debian 13 live ISO\n        run: |
+      - name: Test SMBKDV OS dashboard
+        run: |
+          python3 -m unittest discover -s web -p 'test_*.py'
+      - name: Build Debian 13 live ISO
+        run: |
           set -Eeuo pipefail
           docker rm -f smbdkv-live-build >/dev/null 2>&1 || true
           mkdir -p "$GITHUB_WORKSPACE/dist"

@@ -80,7 +80,7 @@ class DebianBootstrapTests(unittest.TestCase):
         self.assertIn(["mount", "/dev/sdb2", "/tmp/smbkdv-bootstrap-test"], commands)
         self.assertIn(["mount", "/dev/sdb1", "/tmp/smbkdv-bootstrap-test/boot/efi"], commands)
         debootstrap = next(cmd for cmd in commands if cmd[0] == "debootstrap")
-        self.assertEqual(debootstrap[-2:], [" /tmp/smbkdv-bootstrap-test".strip(), "http://deb.debian.org/debian"])
+        self.assertEqual(debootstrap[-2:], ["/tmp/smbkdv-bootstrap-test", "https://deb.debian.org/debian"])
         self.assertNotIn("/dev/sda", str(commands))
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test/boot/efi"], commands)
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-test"], commands)
@@ -109,7 +109,9 @@ class DebianBootstrapTests(unittest.TestCase):
             )
         debootstrap = next(cmd for cmd in calls if cmd[0] == "debootstrap")
         self.assertIn("--verbose", debootstrap)
-        self.assertEqual(debootstrap[-1], "http://deb.debian.org/debian")
+        self.assertIn("--keyring=/usr/share/keyrings/debian-archive-keyring.gpg", debootstrap)
+        self.assertIn("--components=main,contrib,non-free-firmware", debootstrap)
+        self.assertEqual(debootstrap[-1], "https://deb.debian.org/debian")
 
     def test_successful_uefi_setup_installs_removable_grub_and_enables_dhcp(self):
         calls = []

@@ -1,0 +1,31 @@
+[Unit]
+Description=SMBKDV OS read-only web dashboard
+After=network-online.target docker.service smb-disk-agent.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=/opt/smbkdv/.env
+ExecStart=/usr/bin/python3 /opt/smbkdv-dashboard/server.py --host 0.0.0.0 --port 8080
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=no
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+ReadOnlyPaths=/proc /sys /etc/os-release /etc/hostname
+SystemCallFilter=~@mount @raw-io
+
+[Install]
+WantedBy=multi-user.target

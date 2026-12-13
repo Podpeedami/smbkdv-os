@@ -1,5 +1,5 @@
 [Unit]
-Description=SMBKDV OS read-only web dashboard
+Description=SMBKDV OS web dashboard and guarded management API
 After=network-online.target docker.service smb-disk-agent.service
 Wants=network-online.target
 

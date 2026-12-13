@@ -32,7 +32,10 @@ class Disk:
 
 
 def _run(*args: str) -> str:
-    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL).strip()
+    return subprocess.check_output(
+        args, text=True, encoding="utf-8", errors="replace",
+        stderr=subprocess.DEVNULL,
+    ).strip()
 
 
 def _root_disks() -> set[str]:

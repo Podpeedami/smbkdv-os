@@ -288,7 +288,7 @@ def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
         return True
     name = data.get("name")
     action = data.get("action")
-    if action not in {"start", "stop", "restart"} or not isinstance(name, str):
+    if not isinstance(action, str) or action not in {"start", "stop", "restart"} or not isinstance(name, str):
         handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid action"}')
         return True
     if data.get("confirm") != f"{action}:{name}":

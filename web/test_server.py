@@ -21,6 +21,17 @@ class DashboardTests(unittest.TestCase):
     def test_health_endpoint_is_read_only(self):
         self.assertTrue(callable(module.system_status))
 
+    def test_smb_proxy_route_allowlist_excludes_destructive_disk_operations(self):
+        self.assertTrue(any(p.fullmatch("/api/shares") for p in module.SMB_ROUTES["GET"]))
+        self.assertTrue(any(p.fullmatch("/api/users") for p in module.SMB_ROUTES["POST"]))
+        self.assertFalse(any(p.fullmatch("/api/disks/prepare") for p in module.SMB_ROUTES["POST"]))
+        self.assertFalse(any(p.fullmatch("/api/disks/reformat") for p in module.SMB_ROUTES["POST"]))
+        self.assertFalse(any(p.fullmatch("/api/files/delete") for p in module.SMB_ROUTES["DELETE"]))
+
+    def test_smb_proxy_rejects_unknown_methods_and_paths(self):
+        self.assertEqual(module.SMB_ROUTES.get("PATCH", ()), ())
+        self.assertFalse(any(p.fullmatch("/api/users/../etc/passwd") for p in module.SMB_ROUTES["DELETE"]))
+
     def test_management_inventory_is_read_only_and_returns_sections(self):
         with patch.object(module, "system_status", return_value={"disks": []}), patch.object(module, "command", return_value=""):
             details = module.management_details()

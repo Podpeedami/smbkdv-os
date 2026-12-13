@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Debian 13 bootstrap for the SMBKDV installer.
 
-This executor is not exposed through the live ISO socket yet. It accepts a
-validated typed configuration and an already partitioned target disk.
+Accepts a validated typed configuration and an already partitioned target disk.
+The privileged install socket is the only caller.
 """
 from __future__ import annotations
 
@@ -159,8 +159,10 @@ def bootstrap_debian(
         # been preseeded for the exact non-interactive target layout.
         _run(run, [
             "debootstrap", "--verbose", "--arch=amd64", "--variant=minbase",
+            "--keyring=/usr/share/keyrings/debian-archive-keyring.gpg",
+            "--components=main,contrib,non-free-firmware",
             "--include=" + ",".join(include), "trixie", str(root),
-            "http://deb.debian.org/debian",
+            "https://deb.debian.org/debian",
         ], env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
 
         _write(root, "/etc/hostname", config.hostname + "\n")

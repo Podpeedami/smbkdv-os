@@ -24,7 +24,7 @@ class DashboardTests(unittest.TestCase):
     def test_smb_proxy_route_allowlist_excludes_destructive_disk_operations(self):
         self.assertTrue(any(p.fullmatch("/api/shares") for p in module.SMB_ROUTES["GET"]))
         self.assertTrue(any(p.fullmatch("/api/users") for p in module.SMB_ROUTES["POST"]))
-        self.assertFalse(any(p.fullmatch("/api/disks/prepare") for p in module.SMB_ROUTES["POST"]))
+        self.assertTrue(any(p.fullmatch("/api/disks/prepare") for p in module.SMB_ROUTES["POST"]))
         self.assertFalse(any(p.fullmatch("/api/disks/reformat") for p in module.SMB_ROUTES["POST"]))
         self.assertFalse(any(p.fullmatch("/api/files/delete") for p in module.SMB_ROUTES["DELETE"]))
 

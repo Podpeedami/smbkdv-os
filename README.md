@@ -18,14 +18,18 @@ The installer is destructive only after explicit exact-device-path confirmation 
 
 ## Web dashboard
 
-The first SMBKDV OS web dashboard is served on TCP port `8080`. It uses the existing SMB Manager administrator token and currently provides read-only information:
+The SMBKDV OS web dashboard is served on TCP port `8080`. It uses the existing SMB Manager administrator token.
 
-- Hostname, Debian version, uptime, load and memory.
-- Network addresses.
-- Physical disks, partitions, filesystems and mountpoints.
-- Systemd service state and Docker containers.
+Current modules:
 
-The initial dashboard does not expose disk formatting, service control, shell execution, or configuration writes. It is an overview foundation; management modules will be added in later milestones. Do not expose the HTTP dashboard directly to the public Internet.
+- Overview: hostname, Debian version, uptime, load, memory, network addresses, disks, filesystems and containers.
+- Storage: storage usage and disk inventory. Preparing a new, empty, non-removable disk is available only after exact `FORMAT /dev/...` confirmation; the host disk agent revalidates the device serial, size, major/minor identity, mounts, swap and system-disk protection.
+- SMB: create and remove shares, create and remove users and groups, change user passwords, add group members, and assign user/group RO or RW access. Removing a share does not delete its files.
+- Services: inspect service state and restart the SMB daemons or dashboard.
+- Docker: inspect containers and explicitly start, stop or restart a listed container.
+- Network, updates and logs: read-only interface inventory, simulated APT update count, and recent journal entries.
+
+Disk reformatting of existing managed filesystems, arbitrary shell access, general network configuration and package installation are not exposed. Disk preparation is never automatic. The dashboard is intended for a trusted LAN and must not be exposed directly to the public Internet.
 
 ## Hardware / VM baseline
 

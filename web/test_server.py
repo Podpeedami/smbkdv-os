@@ -34,12 +34,12 @@ class DashboardTests(unittest.TestCase):
 
     def test_management_inventory_is_read_only_and_returns_sections(self):
         with patch.object(module, "system_status", return_value={"disks": []}), patch.object(module, "command", return_value=""):
+            details = module.management_details()
         self.assertEqual(details["filesystems"], [])
         self.assertEqual(details["network_interfaces"], [])
         self.assertIn("smbd.service", details["systemd_units"])
         self.assertEqual(details["recent_logs"], [])
         self.assertEqual(details["available_updates"], 0)
-
 
 if __name__ == "__main__":
     unittest.main()

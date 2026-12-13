@@ -66,7 +66,8 @@ def _run(
 ) -> Any:
     try:
         return run(
-            argv, input=input_text, env=env, text=True, check=True,
+            argv, input=input_text, env=env, text=True, encoding="utf-8",
+            errors="replace", check=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
     except (OSError, subprocess.CalledProcessError) as exc:

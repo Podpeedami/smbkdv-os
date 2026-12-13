@@ -96,7 +96,7 @@ def _write(root: Path, relative: str, content: str, mode: int = 0o644) -> None:
 
 def _host_resolver_config() -> str:
     try:
-        lines = Path("/etc/resolv.conf").read_text(encoding="utf-8").splitlines()
+        lines = Path("/etc/resolv.conf").read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as exc:
         raise BootstrapError(f"cannot read installer DNS configuration: {exc}") from exc
     nameservers = [line.strip() for line in lines if line.strip().startswith(("nameserver ", "search ", "options "))]

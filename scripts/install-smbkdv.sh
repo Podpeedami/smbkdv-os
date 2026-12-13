@@ -13,7 +13,7 @@ REPO_RAW=https://raw.githubusercontent.com/Podpeedami/smb-managerKDV/96773fbf6a3
 
 echo "==> Installing Debian dependencies"
 apt-get update
-apt-get install -y ca-certificates curl gnupg openssl python3 util-linux gdisk parted e2fsprogs
+apt-get install -y ca-certificates curl gnupg openssl python3 iproute2 util-linux gdisk parted e2fsprogs
 
 echo "==> Installing Docker Engine from the official Docker repository"
 install -m 0755 -d /etc/apt/keyrings
@@ -77,6 +77,22 @@ echo "==> Starting SMB Manager"
 cd "$APP_DIR"
 docker compose pull
 docker compose up -d --wait --wait-timeout 90
+
+echo "==> Installing SMBKDV OS web dashboard"
+install -d -m 0755 /opt/smbkdv-dashboard
+cp -a /opt/smbkdv-os/web/. /opt/smbkdv-dashboard/
+chown -R root:root /opt/smbkdv-dashboard
+chmod 0755 /opt/smbkdv-dashboard/server.py
+install -m 0644 /opt/smbkdv-os/smbkdv-dashboard.service /etc/systemd/system/smbkdv-dashboard.service
+systemctl daemon-reload
+systemctl enable --now smbkdv-dashboard.service
+for attempt in $(seq 1 15); do
+  if curl -fsS http://127.0.0.1:8080/healthz >/dev/null; then
+    break
+  fi
+  sleep 2
+done
+curl -fsS http://127.0.0.1:8080/healthz >/dev/null
 
 install -d -m 0755 /var/lib/smbkdv-os
 printf 'provisioned_at=%s\\n' "$(date --iso-8601=seconds)" > /var/lib/smbkdv-os/provisioned

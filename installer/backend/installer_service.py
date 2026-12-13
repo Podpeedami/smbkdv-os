@@ -117,7 +117,7 @@ def serve(path: str = SOCKET_PATH) -> None:
                             break
                     if len(chunks) > MAX_REQUEST or b"\n" not in chunks:
                         raise ValueError("request is too large or not newline-terminated")
-                    request = json.loads(bytes(chunks).split(b"\n", 1)[0].decode("utf-8"))
+                    request = json.loads(bytes(chunks).split(b"\n", 1)[0].decode("utf-8", errors="replace"))
                     response = handle_request(request)
                 except (ValueError, UnicodeError, json.JSONDecodeError, DiskSafetyError, PermissionError, OSError) as exc:
                     response = {"protocol": 1, "ok": False, "error": str(exc)}

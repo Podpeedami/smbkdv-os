@@ -16,8 +16,7 @@ The goal is a bootable installer ISO for Proxmox and physical x86_64 systems. Th
 
 The live image contains a minimal X11/Openbox session, LightDM autologin, a read-only disk inventory/preflight service, and a separate typed root-owned install executor. The GUI requires the operator to select a target disk, review its identity and partition plan, and type the exact device path before destructive work. The executor revalidates the target before each stage, partitions only that disk, installs Debian 13 and GRUB, then enables a first-boot service that installs Docker, the host disk agent, and SMB Manager. Additional disks and the Live medium must remain untouched.
 
-## Planned installation
-
+## Web dashboard (first module)\n\nThe installed system includes a read-only SMBKDV OS dashboard on TCP port `8080`. It uses the same administrator token as SMB Manager and reports host uptime, memory, load, network addresses, disks, system services, and Docker containers. The initial dashboard does not expose disk formatting, service control, shell access, or configuration writes. SMB Manager remains available on TCP port `8082`.\n\n## Planned installation\n
 1. Boot the VM from the SMBKDV OS live ISO.
 2. The SMBKDV graphical installer opens and displays available disks.
 3. Select and explicitly confirm the intended system disk.

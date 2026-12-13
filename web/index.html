@@ -128,7 +128,6 @@ async function loadView(view){
    $("memberAdd").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/groups/"+encodeURIComponent(d.group)+"/members","POST",{username:d.username});await loadView("groups")}catch(x){alert(x.message)}};
   }else if(view==="storage"){
    const [storages,disks,stats]=await Promise.all([api("/api/storages"),api("/api/disks"),api("/api/storages/stats")]);
-   $("viewBody").innerHTML='<h3>Подключённые хранилища</h3>'+table(["Имя","Путь","UUID","Файловая система"],(storages||[]).map(s=>[esc(s.name||s.id),esc(s.path||s.mountpoint),esc(s.uuid||""),esc(s.filesystem||"")]))+
    const flat=[];const walk=a=>{for(const d of a||[]){flat.push(d);walk(d.children)}};walk(disks.devices||[]);
    const diskRows=flat.map(d=>{const canPrepare=d.type==="disk"&&!(d.children||[]).length&&!d.ro&&!d.rm&&d.serial&&!(d.mountpoints||[]).some(Boolean);const action=canPrepare?'<button data-format-device="'+esc(d.path)+'" data-serial="'+esc(d.serial)+'" data-size="'+esc(d.size)+'" data-majmin="'+esc(d["maj:min"])+'" style="padding:7px 10px;border:1px solid var(--warn);border-radius:7px;background:#302a1d;color:#f3d28a;cursor:pointer">Подготовить ext4</button>':"Только просмотр";return[esc(d.path||d.name),esc(d.model),fmtBytes(d.size||0),esc(d.fstype||d.type||"Обнаружен"),action]});
    $("viewBody").innerHTML='<h3>Подключённые хранилища</h3>'+table(["Имя","Путь","UUID","Файловая система"],(storages||[]).map(s=>[esc(s.name||s.id),esc(s.path||s.mountpoint),esc(s.uuid||""),esc(s.filesystem||"")]))+

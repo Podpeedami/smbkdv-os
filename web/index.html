@@ -133,8 +133,8 @@ async function loadView(view){
   }else if(["services","docker","network","updates","logs"].includes(view)){
    const d=await api("/api/details");
    if(view==="network")$("viewBody").innerHTML=table(["Интерфейс","Состояние","MAC","IP"],(d.network_interfaces||[]).map(n=>[esc(n.name),esc(n.state),esc(n.mac),(n.addresses||[]).map(esc).join(", ")]));
-   if(view==="services")$("viewBody").innerHTML=table(["Служба","Состояние"],Object.entries(d.systemd_units||{}).map(([k,v])=>[esc(k),state(v)]));
-   if(view==="docker"){const s=await refreshStatus();$("viewBody").innerHTML=table(["Контейнер","Образ","Состояние","Порты"],(s.containers||[]).map(x=>[esc(x.name),esc(x.image),esc(x.status),esc(x.ports)]));}
+   if(view==="services")$("viewBody").innerHTML=table(["Служба","Состояние","Управление"],Object.entries(d.systemd_units||{}).map(([k,v])=>[esc(k),state(v),["smbd.service","nmbd.service","smbkdv-dashboard.service"].includes(k)?actionButton("Перезапустить","service:restart:"+k):"Только просмотр"]));
+   if(view==="docker"){const s=await refreshStatus();$("viewBody").innerHTML=table(["Контейнер","Образ","Состояние","Порты","Управление"],(s.containers||[]).map(x=>[esc(x.name),esc(x.image),esc(x.status),esc(x.ports),actionButton("Запустить","container:start:"+x.name)+" "+actionButton("Остановить","container:stop:"+x.name)+" "+actionButton("Перезапустить","container:restart:"+x.name)]));}
    if(view==="updates")$("viewBody").innerHTML='<h3>Доступные обновления: '+esc(d.available_updates)+'</h3><p class="hint">Список рассчитан через безопасный apt-get -s upgrade. Установка пакетов будет добавлена отдельно с предварительным просмотром и подтверждением.</p>';
    if(view==="logs")$("viewBody").innerHTML='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto;background:#0b1524;padding:12px;border-radius:8px;font-size:11px">'+(d.recent_logs||[]).map(esc).join("\n")+'</pre>';
   }
@@ -150,6 +150,7 @@ $("viewBody").addEventListener("click",async e=>{
   if(action==="del-user"&&confirm("Удалить пользователя "+name+"? Это удалит его SMB-учётную запись и права доступа.")){await api("/api/users/"+encodeURIComponent(name),"DELETE");await loadView("users")}
   if(action==="pw-user"){const password=prompt("Новый пароль для "+name);if(password){await api("/api/users/"+encodeURIComponent(name)+"/password","PUT",{password});alert("Пароль изменён")}}
   if(action==="add-member"){const username=prompt("Имя существующего пользователя для группы "+name);if(username){await api("/api/groups/"+encodeURIComponent(name)+"/members","POST",{username});await loadView("groups")}}
+  if(action==="service"||action==="container"){const [kind,verb,target]=b.dataset.action.split(":");if(confirm("Выполнить "+verb+" для "+target+"?")){const r=await fetch("/api/actions/"+(kind==="service"?"service":"container"),{method:"POST",headers:{"X-Admin-Token":token,"Content-Type":"application/json"},body:JSON.stringify({name:target,action:verb,confirm:verb+":"+target})});const d=await r.json();if(!r.ok)throw Error(d.error||"Операция не выполнена");alert("Готово: "+target);await loadView(currentView)}}
  }catch(x){alert(x.message)}
 });
 

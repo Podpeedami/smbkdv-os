@@ -30,6 +30,13 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <div class="card wide"><h3>Контейнеры Docker</h3><div id="containers" class="empty">Загрузка…</div></div>
 <div class="card" style="grid-column:span 4"><h3>Накопители и файловые системы</h3><div id="disks" class="empty">Загрузка…</div></div>
 </section>
+
+<section class="section card" id="management">
+  <h2 class="sectionhead">Расширенная информация о системе</h2>
+  <p class="hint">Файловые системы, сетевые интерфейсы, дополнительные службы, доступные обновления и последние записи журнала.</p>
+  <button id="detailsbtn" style="margin:12px 0;padding:9px 14px;border:0;border-radius:8px;background:var(--accent);color:#061410;font-weight:650;cursor:pointer">Загрузить данные</button>
+  <div id="details" class="empty">Данные загружаются только по запросу.</div>
+</section>
 <div class="foot">SMBKDV OS · локальная панель управления · <span id="refresh">Автообновление каждые 10 секунд</span></div>
 </main></div>
 <div class="login" id="login"><div class="loginbox"><h2>Вход в SMBKDV OS</h2><p>Введите административный токен сервера. Используется тот же токен, что и для SMB Manager.</p><input id="token" type="password" autocomplete="current-password" placeholder="ADMIN_TOKEN"><button id="loginbtn">Войти</button><div class="error" id="error"></div></div></div>
@@ -41,6 +48,26 @@ function state(s){return'<span class="state '+String(s).replace(/[^a-z-]/g,"")+'
 function renderDisks(nodes){let rows=[];function walk(list){for(const d of list||[]){if(d.type==="disk"||d.type==="part"){let m=d.mountpoints||[];rows.push([d.path||d.name,fmtBytes(Number(d.size)||0),d.fstype||"—",d.label||"—",m.filter(Boolean).join(", ")||"—",d.model||""]);}walk(d.children)}}walk(nodes);if(!rows.length){$("disks").textContent="Нет данных о накопителях";return} $("disks").innerHTML="<table><thead><tr><th>Устройство</th><th>Размер</th><th>ФС</th><th>Метка</th><th>Точка монтирования</th><th>Модель</th></tr></thead><tbody>"+rows.map(r=>"<tr>"+r.map(v=>"<td>"+String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</td>").join("")+"</tr>").join("")+"</tbody></table>"}
 function render(d){$("hostname").textContent=d.hostname;$("os").textContent=d.os;$("uptime").textContent=duration(d.uptime_seconds);$("load").textContent=(d.load||[]).join(" / ")||"—";$("memory").textContent=fmtBytes(d.memory.used_bytes);$("memoryhint").textContent=fmtBytes(d.memory.total_bytes)+" всего · "+fmtBytes(d.memory.available_bytes)+" доступно";$("memorybar").style.width=(d.memory.total_bytes?Math.min(100,d.memory.used_bytes/d.memory.total_bytes*100):0)+"%";$("ip").textContent=(d.addresses||[]).map(x=>x.address).join(", ")||"Нет адреса";$("interfaces").textContent=(d.addresses||[]).map(x=>x.interface).join(", ");$("services").innerHTML=Object.entries(d.services||{}).map(([k,v])=>'<div class="statusrow"><span>'+k+'</span>'+state(v)+'</div>').join("");$("containers").innerHTML=d.containers.length?'<table><thead><tr><th>Контейнер</th><th>Образ</th><th>Состояние</th><th>Порты</th></tr></thead><tbody>'+d.containers.map(c=>"<tr>"+[c.name,c.image,c.status,c.ports].map(x=>"<td>"+String(x||"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</td>").join("")+"</tr>").join("")+"</tbody></table>':"Контейнеры не обнаружены";renderDisks(d.disks);$("updated").textContent="Обновлено: "+new Date(d.sampled_at*1000).toLocaleTimeString()}
 async function refresh(){if(!token)return;try{const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(r.status===401){sessionStorage.removeItem("smbkdv-token");token="";$("login").classList.remove("hidden");$("error").textContent="Токен не принят";return}if(!r.ok)throw Error("HTTP "+r.status);render(await r.json());$("login").classList.add("hidden")}catch(e){$("updated").textContent="Нет связи с сервером";$("error").textContent=e.message}}
-$("loginbtn").onclick=()=>{token=$("token").value.trim();sessionStorage.setItem("smbkdv-token",token);$("error").textContent="";refresh()};$("token").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginbtn").click()});if(token)refresh();setInterval(refresh,10000);
+$("loginbtn").onclick=()=>{token=$("token").value.trim();sessionStorage.setItem("smbkdv-token",token);$("error").textContent="";refresh()};$("token").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginbtn").click()});
+function esc(v){return String(v??"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+async function loadDetails(){
+  if(!token){$("details").textContent="Сначала выполните вход.";return}
+  $("details").textContent="Загрузка…";
+  try{
+    const r=await fetch("/api/details",{headers:{"X-Admin-Token":token},cache:"no-store"});
+    if(!r.ok)throw Error("HTTP "+r.status);
+    const d=await r.json();
+    const fs=d.filesystems||[], ni=d.network_interfaces||[], units=d.systemd_units||{}, logs=d.recent_logs||[];
+    const table=(headers,rows)=>rows.length?'<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<div class="empty">Нет данных</div>';
+    $("details").innerHTML=
+      '<h3>Файловые системы</h3>'+table(["Устройство","Точка монтирования","Всего","Занято","Свободно"],fs.map(x=>[x.device,x.mountpoint,fmtBytes(x.total_bytes),fmtBytes(x.used_bytes),fmtBytes(x.free_bytes)]))+
+      '<h3 class="section">Сетевые интерфейсы</h3>'+table(["Интерфейс","Состояние","MAC","Адреса"],ni.map(x=>[x.name,x.state,x.mac,(x.addresses||[]).join(", ")]))+
+      '<h3 class="section">Системные службы</h3>'+table(["Служба","Состояние"],Object.entries(units))+
+      '<h3 class="section">Обновления</h3><p>'+esc(d.available_updates)+' пакетов доступны для обновления. Установка обновлений пока не выполняется из панели.</p>'+
+      '<h3 class="section">Последние записи журнала</h3><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;background:#0b1524;padding:12px;border-radius:8px;font-size:11px">'+logs.map(esc).join("\n")+'</pre>';
+  }catch(e){$("details").textContent="Не удалось загрузить данные: "+e.message}
+}
+$("detailsbtn").onclick=loadDetails;
+if(token)refresh();setInterval(refresh,10000);
 </script>
 </body></html>

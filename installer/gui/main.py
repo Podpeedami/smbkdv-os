@@ -103,7 +103,7 @@ def request_install(disk: Disk, config: InstallConfig, confirmation: str, progre
             while b"\n" in pending:
                 line, _, remainder = pending.partition(b"\n")
                 pending = bytearray(remainder)
-                message = json.loads(line.decode("utf-8"))
+                message = json.loads(line.decode("utf-8", errors="replace"))
                 if message.get("event") == "stage":
                     progress(message.get("message", message.get("stage", "Working...")))
                 elif "ok" in message:
@@ -367,7 +367,8 @@ class InstallerWindow(Gtk.Window):
                 raise ValueError("Password must not contain line breaks.")
             hashed = subprocess.run(
                 ["openssl", "passwd", "-6", "-stdin"],
-                input=plain_password + "\n", text=True, encoding="utf-8", errors="replace",\n                capture_output=True, check=True, timeout=10,
+                input=plain_password + "\n", text=True, encoding="utf-8", errors="replace",
+                capture_output=True, check=True, timeout=10,
             ).stdout.strip()
             config = InstallConfig(
                 hostname=hostname.get_text().strip(),

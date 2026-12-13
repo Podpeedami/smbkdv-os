@@ -4,11 +4,14 @@ Wants=network-online.target systemd-networkd-wait-online.service
 After=network-online.target systemd-networkd-wait-online.service
 ConditionPathExists=/opt/smbkdv-os/install-smbkdv.sh
 ConditionPathExists=!/var/lib/smbkdv-os/provisioned
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
 ExecStart=/opt/smbkdv-os/install-smbkdv.sh
 RemainAfterExit=yes
+Restart=on-failure
+RestartSec=60
 TimeoutStartSec=0
 
 [Install]

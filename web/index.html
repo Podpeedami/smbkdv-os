@@ -129,9 +129,12 @@ async function loadView(view){
   }else if(view==="storage"){
    const [storages,disks,stats]=await Promise.all([api("/api/storages"),api("/api/disks"),api("/api/storages/stats")]);
    $("viewBody").innerHTML='<h3>Подключённые хранилища</h3>'+table(["Имя","Путь","UUID","Файловая система"],(storages||[]).map(s=>[esc(s.name||s.id),esc(s.path||s.mountpoint),esc(s.uuid||""),esc(s.filesystem||"")]))+
-   '<h3 class="section">Накопители</h3>'+table(["Устройство","Модель","Размер","Состояние"],(disks.devices||[]).map(d=>[esc(d.path||d.device),esc(d.model),fmtBytes(d.size_bytes||d.size||0),esc(d.state||d.status||"Обнаружен")]))+
+   const flat=[];const walk=a=>{for(const d of a||[]){flat.push(d);walk(d.children)}};walk(disks.devices||[]);
+   const diskRows=flat.map(d=>{const canPrepare=d.type==="disk"&&!(d.children||[]).length&&!d.ro&&!d.rm&&d.serial&&!(d.mountpoints||[]).some(Boolean);const action=canPrepare?'<button data-format-device="'+esc(d.path)+'" data-serial="'+esc(d.serial)+'" data-size="'+esc(d.size)+'" data-majmin="'+esc(d["maj:min"])+'" style="padding:7px 10px;border:1px solid var(--warn);border-radius:7px;background:#302a1d;color:#f3d28a;cursor:pointer">Подготовить ext4</button>':"Только просмотр";return[esc(d.path||d.name),esc(d.model),fmtBytes(d.size||0),esc(d.fstype||d.type||"Обнаружен"),action]});
+   $("viewBody").innerHTML='<h3>Подключённые хранилища</h3>'+table(["Имя","Путь","UUID","Файловая система"],(storages||[]).map(s=>[esc(s.name||s.id),esc(s.path||s.mountpoint),esc(s.uuid||""),esc(s.filesystem||"")]))+
+   '<h3 class="section">Накопители</h3>'+table(["Устройство","Модель","Размер","Тип / ФС","Действие"],diskRows)+
    '<h3 class="section">Использование места</h3><pre style="white-space:pre-wrap">'+esc(JSON.stringify(stats,null,2))+'</pre>'+
-   '<p class="hint">Подготовка, переразметка и форматирование дисков пока намеренно не доступны в этой панели. Никакие данные не будут затронуты при просмотре.</p>';
+   '<p class="hint">Подготовка доступна только для пустого, несъёмного физического диска без разделов и точек монтирования. Перед операцией система повторно проверит серийный номер, размер, системный диск, swap и активные подключения. Все данные на выбранном диске будут уничтожены.</p>';
   }else if(["services","docker","network","updates","logs"].includes(view)){
    const d=await api("/api/details");
    if(view==="network")$("viewBody").innerHTML=table(["Интерфейс","Состояние","MAC","IP"],(d.network_interfaces||[]).map(n=>[esc(n.name),esc(n.state),esc(n.mac),(n.addresses||[]).map(esc).join(", ")]));
@@ -145,6 +148,13 @@ async function loadView(view){
 async function refreshStatus(){const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(!r.ok)throw Error("Системная информация недоступна");return r.json()}
 navButtons.forEach(b=>b.addEventListener("click",()=>loadView(b.dataset.view)));
 $("viewBody").addEventListener("click",async e=>{
+ const disk=e.target.closest("[data-format-device]");
+ if(disk){
+  const path=disk.dataset.formatDevice, confirmText=prompt("ВНИМАНИЕ: все данные на диске будут уничтожены. Для подтверждения введите точно: FORMAT "+path);
+  if(confirmText!==("FORMAT "+path))return;
+  try{await api("/api/disks/prepare","POST",{device:path,expected_serial:disk.dataset.serial,expected_size:Number(disk.dataset.size),expected_maj_min:disk.dataset.majmin,confirm:confirmText});alert("Диск подготовлен и подключён.");await loadView("storage")}catch(x){alert("Не удалось подготовить диск: "+x.message)}
+  return;
+ }
  const b=e.target.closest("[data-action]");if(!b)return;
  const [action,name]=b.dataset.action.split(":");
  try{

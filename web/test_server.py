@@ -22,8 +22,7 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(callable(module.system_status))
 
     def test_management_inventory_is_read_only_and_returns_sections(self):
-        with patch.object(module, "system_status", return_value={"disks": []}), \\
-             patch.object(module, "command", return_value=""):
+        with patch.object(module, "system_status", return_value={"disks": []}), patch.object(module, "command", return_value=""):
             details = module.management_details()
         self.assertEqual(details["filesystems"], [])
         self.assertEqual(details["network_interfaces"], [])

@@ -192,6 +192,7 @@ SMB_API = "http://127.0.0.1:8082"
 SMB_ROUTES = {
     "GET": (re.compile(r"^/api/(?:info|storages|storages/stats|disks|users|groups|shares)$"),),
     "POST": (
+        re.compile(r"^/api/disks/prepare$"),
         re.compile(r"^/api/(?:users|groups|shares)$"),
         re.compile(r"^/api/groups/[A-Za-z0-9._-]{1,32}/members$"),
     ),

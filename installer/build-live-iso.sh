@@ -40,11 +40,13 @@ lb config \
   --debian-installer false
 
 echo "==> Adding SMBKDV graphical installer"
-mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer/backend config/includes.chroot/opt/smbkdv-installer/provisioning config/includes.chroot/usr/local/lib/smbkdv-installer config/includes.chroot/etc/systemd/system/multi-user.target.wants
+mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer/backend config/includes.chroot/opt/smbkdv-installer/provisioning/web config/includes.chroot/usr/local/lib/smbkdv-installer config/includes.chroot/etc/systemd/system/multi-user.target.wants
 cp "$ROOT_DIR/installer/live-build/package-lists/smbkdv.list.chroot" config/package-lists/
 cp -a "$ROOT_DIR/installer/gui/." config/includes.chroot/opt/smbkdv-installer/
 cp "$ROOT_DIR/scripts/install-smbkdv.sh" config/includes.chroot/opt/smbkdv-installer/provisioning/
 cp "$ROOT_DIR/systemd/smbkdv-firstboot.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
+cp "$ROOT_DIR/systemd/smbkdv-dashboard.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
+cp -a "$ROOT_DIR/web/." config/includes.chroot/opt/smbkdv-installer/provisioning/web/
 cp -a "$ROOT_DIR/installer/backend/install_plan.py" config/includes.chroot/opt/smbkdv-installer/backend/
 cp -a "$ROOT_DIR/installer/backend/disk_guard.py" "$ROOT_DIR/installer/backend/installer_service.py" "$ROOT_DIR/installer/backend/disk_operations.py" "$ROOT_DIR/installer/backend/debian_bootstrap.py" "$ROOT_DIR/installer/backend/installer_executor.py" config/includes.chroot/usr/local/lib/smbkdv-installer/
 ln -sfn ../smbkdv-installer-preflight.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-preflight.service

@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from disk_guard import DiskIdentity, DiskSafetyError
-from debian_bootstrap import BootstrapError, TargetConfig, bootstrap_debian, validate_target_config
+from debian_bootstrap import BootstrapError, TargetConfig, bootstrap_debian, validate_target_config, _host_resolver_config
 
 
 class DebianBootstrapTests(unittest.TestCase):
@@ -32,6 +32,14 @@ class DebianBootstrapTests(unittest.TestCase):
 
     def tearDown(self):
         self.provisioning.cleanup()
+
+    def test_resolver_config_replaces_non_utf8_comment_bytes(self):
+        from unittest.mock import patch
+        with patch.object(Path, "read_text", return_value="# bad\\xa5\\nnameserver 1.1.1.1\\n") as read_text:
+            result = _host_resolver_config()
+        self.assertEqual(result, "nameserver 1.1.1.1\\n")
+        self.assertEqual(read_text.call_args.kwargs["encoding"], "utf-8")
+        self.assertEqual(read_text.call_args.kwargs["errors"], "replace")
 
     def test_rejects_invalid_configuration(self):
         with self.assertRaisesRegex(BootstrapError, "hostname"):

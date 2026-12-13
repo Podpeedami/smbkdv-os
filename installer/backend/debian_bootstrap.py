@@ -261,6 +261,20 @@ def bootstrap_debian(
                setup_script.read_text(encoding="utf-8"), 0o750)
         _write(root, "/etc/systemd/system/smbkdv-firstboot.service",
                firstboot_unit.read_text(encoding="utf-8"), 0o644)
+
+        dashboard_dir = provisioning / "web"
+        dashboard_unit = provisioning / "smbkdv-dashboard.service"
+        if not (dashboard_dir / "server.py").is_file() or not (dashboard_dir / "index.html").is_file():
+            raise BootstrapError("SMBKDV dashboard files are missing from the installer")
+        if not dashboard_unit.is_file():
+            raise BootstrapError("SMBKDV dashboard systemd unit is missing from the installer")
+        for source in dashboard_dir.rglob("*"):
+            if source.is_file():
+                relative = source.relative_to(dashboard_dir)
+                _write(root, f"/opt/smbkdv-os/web/{relative}",
+                       source.read_text(encoding="utf-8"), 0o644)
+        _write(root, "/opt/smbkdv-os/smbkdv-dashboard.service",
+               dashboard_unit.read_text(encoding="utf-8"), 0o644)
         verify()
         _run(run, ["chroot", str(root), "systemctl", "enable", "smbkdv-firstboot.service"])
         verify()

@@ -3,7 +3,7 @@ name: Build SMBKDV OS ISO
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, feature/live-gtk-installer-boot]
+    branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight]
     paths:
       - "installer/**"
       - "scripts/**"

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import socket
 import subprocess
+import traceback
 from pathlib import Path
 from typing import Any, Callable
 
@@ -167,7 +168,7 @@ def serve(path: str = SOCKET_PATH) -> None:
                             break
                     if len(chunks) > MAX_REQUEST or b"\n" not in chunks:
                         raise InstallRequestError("request is too large or not newline-terminated")
-                    request = json.loads(bytes(chunks).split(b"\n", 1)[0].decode("utf-8"))
+                    request = json.loads(bytes(chunks).split(b"\n", 1)[0].decode("utf-8", errors="replace"))
 
                     def progress(stage: str, message: str) -> None:
                         print(f"[{stage}] {message}", flush=True)
@@ -184,6 +185,7 @@ def serve(path: str = SOCKET_PATH) -> None:
                         pass
                 except Exception as exc:
                     print(f"[installer-error] {exc}", flush=True)
+                    traceback.print_exc()
                     try:
                         _send(connection, {"protocol": 1, "ok": False, "error": str(exc)})
                     except OSError:

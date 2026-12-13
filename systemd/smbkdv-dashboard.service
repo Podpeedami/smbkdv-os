@@ -20,7 +20,8 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 PrivateTmp=yes
 PrivateDevices=no
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# iproute2 reads interface state through the NETLINK_ROUTE socket family.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 CapabilityBoundingSet=

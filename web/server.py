@@ -265,6 +265,72 @@ def proxy_smb_api(handler: BaseHTTPRequestHandler, method: str) -> bool:
     return True
 
 
+def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
+    path = urlparse(handler.path).path
+    if path not in {"/api/actions/service", "/api/actions/container"}:
+        return False
+    expected = os.environ.get("ADMIN_TOKEN", "")
+    supplied = handler.headers.get("X-Admin-Token", "")
+    if not expected or not hmac.compare_digest(supplied, expected):
+        handler.send_bytes(401, "application/json; charset=utf-8", b'{"error":"unauthorized"}')
+        return True
+    try:
+        length = int(handler.headers.get("Content-Length", "0"))
+        if length < 1 or length > 8192:
+            raise ValueError("invalid body length")
+        data = json.loads(handler.rfile.read(length))
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid JSON body"}')
+        return True
+    if not isinstance(data, dict):
+        handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid request"}')
+        return True
+    name = data.get("name")
+    action = data.get("action")
+    if action not in {"start", "stop", "restart"} or not isinstance(name, str):
+        handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid action"}')
+        return True
+    if data.get("confirm") != f"{action}:{name}":
+        handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"confirmation mismatch"}')
+        return True
+    if path.endswith("/service"):
+        allowed = {"smbd.service", "nmbd.service", "smbkdv-dashboard.service"}
+        if name not in allowed:
+            handler.send_bytes(403, "application/json; charset=utf-8", b'{"error":"service is not manageable"}')
+            return True
+        argv = ["/usr/bin/systemctl", action, name]
+    else:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name):
+            handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid container name"}')
+            return True
+        try:
+            listed = subprocess.run(
+                ["/usr/bin/docker", "ps", "-a", "--format", "{{.Names}}"],
+                capture_output=True, text=True, timeout=8, check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"Docker is unavailable"}')
+            return True
+        if listed.returncode != 0:
+            handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"Docker is unavailable"}')
+            return True
+        if name not in listed.stdout.splitlines():
+            handler.send_bytes(404, "application/json; charset=utf-8", b'{"error":"container not found"}')
+            return True
+        argv = ["/usr/bin/docker", action, name]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"action execution failed"}')
+        return True
+    if result.returncode != 0:
+        message = (result.stderr or result.stdout or "action failed")[-2000:]
+        handler.send_bytes(409, "application/json; charset=utf-8", json.dumps({"error": message}).encode("utf-8"))
+        return True
+    handler.send_bytes(200, "application/json; charset=utf-8", json.dumps({"ok": True, "name": name, "action": action}).encode("utf-8"))
+    return True
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SMBKDV-Dashboard/0.1"
     sys_version = ""
@@ -284,6 +350,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
+        if handle_system_action(self):
+            return
         if not proxy_smb_api(self, "POST"):
             self.send_bytes(404, "text/plain; charset=utf-8", b"not found\n")
 

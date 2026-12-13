@@ -55,6 +55,8 @@ def _run_checked(run: Callable[..., Any], argv: list[str], *, input_text: str | 
             argv,
             input=input_text,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

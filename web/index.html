@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMBKDV OS</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--panel2:#172438;--line:#26364d;--text:#e7edf5;--muted:#91a1b7;--accent:#59b7a4;--good:#43c58a;--warn:#e5b65c;--bad:#ed7777}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+.layout{min-height:100vh;display:grid;grid-template-columns:240px 1fr}.side{background:#0e1929;border-right:1px solid var(--line);padding:24px 16px}.brand{font-size:20px;font-weight:750;letter-spacing:.3px;padding:0 12px 24px}.brand span{color:var(--accent)}.nav{display:grid;gap:6px}.nav div{padding:10px 12px;border-radius:9px;color:var(--muted)}.nav .active{background:#1b3042;color:var(--text)}.nav small{display:block;color:#70839c;margin:18px 12px 4px;text-transform:uppercase;letter-spacing:1px;font-size:10px}
+main{padding:30px;max-width:1500px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:26px}.eyebrow{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1.3px}.title{font-size:28px;font-weight:700;margin:3px 0}.sub{color:var(--muted)}.pill{border:1px solid var(--line);border-radius:20px;padding:7px 12px;color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;min-width:0}.card h3{margin:0 0 14px;font-size:14px;color:var(--muted);font-weight:550}.metric{font-size:25px;font-weight:700}.hint{font-size:12px;color:var(--muted);margin-top:5px}.section{margin-top:18px}.sectionhead{font-size:17px;font-weight:650;margin:0 0 12px}.wide{grid-column:span 2}.statuslist{display:grid;gap:0}.statusrow{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.statusrow:last-child{border:0}.state{font-size:12px;border-radius:20px;padding:3px 9px;background:#253349;color:var(--muted)}.state.active{background:#153b32;color:#77ddb1}.state.failed,.state.inactive{background:#40252b;color:#f19a9a}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:550}td{overflow-wrap:anywhere}.empty{color:var(--muted);padding:14px 0}.bar{height:7px;background:#26364d;border-radius:10px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;background:var(--accent);width:0}.login{position:fixed;inset:0;background:#07101deF;display:grid;place-items:center;padding:20px}.loginbox{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:26px}.loginbox h2{margin:0 0 6px}.loginbox p{color:var(--muted);margin:0 0 18px}.loginbox input{width:100%;background:#0b1524;border:1px solid var(--line);border-radius:8px;padding:12px;color:var(--text);font:inherit}.loginbox button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:8px;background:var(--accent);color:#061410;font-weight:700;font:inherit;cursor:pointer}.error{color:#f19a9a;font-size:12px;margin-top:10px}.hidden{display:none}.foot{color:var(--muted);font-size:11px;margin-top:22px}
+@media(max-width:1000px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:190px 1fr}}@media(max-width:680px){.layout{display:block}.side{padding:12px 16px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:4px 8px 10px}.nav{display:flex;overflow:auto}.nav div{white-space:nowrap}.nav small{display:none}main{padding:20px 14px}.grid{grid-template-columns:1fr}.wide{grid-column:span 1}.top{align-items:flex-start;flex-direction:column}.title{font-size:24px}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside class="side"><div class="brand">SMB<span>KDV</span> OS</div><nav class="nav">
+<div class="active">◈ Обзор</div><small>Хранилище</small><div>▤ Диски</div><div>▧ Общие папки</div><div>♙ Пользователи</div><small>Система</small><div>⚙ Службы</div><div>▦ Docker</div><div>⌁ Сеть</div><div>↻ Обновления</div><div>≡ Журналы</div>
+</nav></aside>
+<main>
+<header class="top"><div><div class="eyebrow">Панель управления сервером</div><div class="title" id="hostname">SMBKDV OS</div><div class="sub" id="os">Подключение к серверу…</div></div><div class="pill" id="updated">Ожидание данных</div></header>
+<section class="grid">
+<div class="card"><h3>Время работы</h3><div class="metric" id="uptime">—</div><div class="hint">С момента последней загрузки</div></div>
+<div class="card"><h3>Оперативная память</h3><div class="metric" id="memory">—</div><div class="bar"><i id="memorybar"></i></div><div class="hint" id="memoryhint">—</div></div>
+<div class="card"><h3>Средняя нагрузка</h3><div class="metric" id="load">—</div><div class="hint">За 1 / 5 / 15 минут</div></div>
+<div class="card"><h3>Сетевые адреса</h3><div class="metric" id="ip">—</div><div class="hint" id="interfaces">—</div></div>
+<div class="card wide"><h3>Состояние служб</h3><div class="statuslist" id="services"><div class="empty">Загрузка…</div></div></div>
+<div class="card wide"><h3>Контейнеры Docker</h3><div id="containers" class="empty">Загрузка…</div></div>
+<div class="card" style="grid-column:span 4"><h3>Накопители и файловые системы</h3><div id="disks" class="empty">Загрузка…</div></div>
+</section>
+<div class="foot">SMBKDV OS · локальная панель управления · <span id="refresh">Автообновление каждые 10 секунд</span></div>
+</main></div>
+<div class="login" id="login"><div class="loginbox"><h2>Вход в SMBKDV OS</h2><p>Введите административный токен сервера. Используется тот же токен, что и для SMB Manager.</p><input id="token" type="password" autocomplete="current-password" placeholder="ADMIN_TOKEN"><button id="loginbtn">Войти</button><div class="error" id="error"></div></div></div>
+<script>
+const $=id=>document.getElementById(id);let token=sessionStorage.getItem("smbkdv-token")||"";
+function fmtBytes(n){if(!n)return"0 Б";const u=["Б","КБ","МБ","ГБ","ТБ"];let i=0;while(n>=1000&&i<u.length-1){n/=1000;i++}return n.toFixed(1)+" "+u[i]}
+function duration(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+" д ":"")+h+" ч "+m+" мин"}
+function state(s){return'<span class="state '+String(s).replace(/[^a-z-]/g,"")+'">'+s+"</span>"}
+function renderDisks(nodes){let rows=[];function walk(list){for(const d of list||[]){if(d.type==="disk"||d.type==="part"){let m=d.mountpoints||[];rows.push([d.path||d.name,fmtBytes(Number(d.size)||0),d.fstype||"—",d.label||"—",m.filter(Boolean).join(", ")||"—",d.model||""]);}walk(d.children)}}walk(nodes);if(!rows.length){$("disks").textContent="Нет данных о накопителях";return} $("disks").innerHTML="<table><thead><tr><th>Устройство</th><th>Размер</th><th>ФС</th><th>Метка</th><th>Точка монтирования</th><th>Модель</th></tr></thead><tbody>"+rows.map(r=>"<tr>"+r.map(v=>"<td>"+String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</td>").join("")+"</tr>").join("")+"</tbody></table>"}
+function render(d){$("hostname").textContent=d.hostname;$("os").textContent=d.os;$("uptime").textContent=duration(d.uptime_seconds);$("load").textContent=(d.load||[]).join(" / ")||"—";$("memory").textContent=fmtBytes(d.memory.used_bytes);$("memoryhint").textContent=fmtBytes(d.memory.total_bytes)+" всего · "+fmtBytes(d.memory.available_bytes)+" доступно";$("memorybar").style.width=(d.memory.total_bytes?Math.min(100,d.memory.used_bytes/d.memory.total_bytes*100):0)+"%";$("ip").textContent=(d.addresses||[]).map(x=>x.address).join(", ")||"Нет адреса";$("interfaces").textContent=(d.addresses||[]).map(x=>x.interface).join(", ");$("services").innerHTML=Object.entries(d.services||{}).map(([k,v])=>'<div class="statusrow"><span>'+k+'</span>'+state(v)+'</div>').join("");$("containers").innerHTML=d.containers.length?'<table><thead><tr><th>Контейнер</th><th>Образ</th><th>Состояние</th><th>Порты</th></tr></thead><tbody>'+d.containers.map(c=>"<tr>"+[c.name,c.image,c.status,c.ports].map(x=>"<td>"+String(x||"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</td>").join("")+"</tr>").join("")+"</tbody></table>':"Контейнеры не обнаружены";renderDisks(d.disks);$("updated").textContent="Обновлено: "+new Date(d.sampled_at*1000).toLocaleTimeString()}
+async function refresh(){if(!token)return;try{const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(r.status===401){sessionStorage.removeItem("smbkdv-token");token="";$("login").classList.remove("hidden");$("error").textContent="Токен не принят";return}if(!r.ok)throw Error("HTTP "+r.status);render(await r.json());$("login").classList.add("hidden")}catch(e){$("updated").textContent="Нет связи с сервером";$("error").textContent=e.message}}
+$("loginbtn").onclick=()=>{token=$("token").value.trim();sessionStorage.setItem("smbkdv-token",token);$("error").textContent="";refresh()};$("token").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginbtn").click()});if(token)refresh();setInterval(refresh,10000);
+</script>
+</body></html>

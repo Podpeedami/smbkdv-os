@@ -59,7 +59,7 @@ def request_disk_preflight(disk: Disk) -> dict:
                 break
     if len(response) > 16 * 1024 or b"\n" not in response:
         raise ValueError("Installer preflight service returned an invalid response.")
-    result = json.loads(bytes(response).split(b"\n", 1)[0].decode("utf-8"))
+    result = json.loads(bytes(response).split(b"\n", 1)[0].decode("utf-8", errors="replace"))
     if not result.get("ok"):
         raise ValueError(result.get("error", "Disk preflight was rejected."))
     return result
@@ -367,7 +367,7 @@ class InstallerWindow(Gtk.Window):
                 raise ValueError("Password must not contain line breaks.")
             hashed = subprocess.run(
                 ["openssl", "passwd", "-6", "-stdin"],
-                input=plain_password + "\n", text=True, capture_output=True, check=True, timeout=10,
+                input=plain_password + "\n", text=True, encoding="utf-8", errors="replace",\n                capture_output=True, check=True, timeout=10,
             ).stdout.strip()
             config = InstallConfig(
                 hostname=hostname.get_text().strip(),

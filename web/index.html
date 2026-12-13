@@ -103,7 +103,6 @@ const api=async(path,method="GET",data=null)=>{
   if(!r.ok)throw Error(result.detail||result.error||("HTTP "+r.status));
   return result;
 };
-const esc=v=>String(v??"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function table(headers,rows){return rows.length?'<div style="overflow:auto"><table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>':'<div class="empty">Пока нет записей.</div>'}
 function actionButton(label,action,style=""){return '<button data-action="'+esc(action)+'" style="padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);cursor:pointer;'+style+'">'+esc(label)+'</button>'}
 function input(name,label,type="text",placeholder=""){return '<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">'+esc(label)+'<input name="'+esc(name)+'" type="'+type+'" placeholder="'+esc(placeholder)+'" required style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text);font:inherit"></label>'}

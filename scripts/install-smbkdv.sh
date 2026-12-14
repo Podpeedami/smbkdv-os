@@ -42,7 +42,7 @@ fi
 chmod 0600 "$APP_DIR/.env"
 
 echo "==> Installing native SMB Manager systemd service"
-SMB_MANAGER_REF=b22016f564b3e813b0e0211c55560d6e7b56d8c2
+SMB_MANAGER_REF=934152a18099bcf9d25c129963c9c040765aad5c
 NATIVE_SRC=$(mktemp -d)
 trap 'rm -rf "$NATIVE_SRC"' EXIT
 curl -fsSL "https://codeload.github.com/Podpeedami/smb-managerKDV/tar.gz/$SMB_MANAGER_REF" \

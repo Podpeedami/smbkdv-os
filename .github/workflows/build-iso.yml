@@ -3,7 +3,7 @@ name: Build SMBKDV OS ISO
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight, feature/nas-web-dashboard-v2]
+    branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight, feature/nas-web-dashboard-v2, fix/complete-debian13-provisioning]
     paths:
       - "installer/**"
       - "scripts/**"
@@ -37,6 +37,14 @@ jobs:
       - name: Compile installer Python modules
         run: |
           python3 -m py_compile installer/gui/*.py installer/backend/*.py web/*.py
+      - name: Validate pinned native SMB Manager source
+        run: |
+          set -Eeuo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL "https://codeload.github.com/Podpeedami/smb-managerKDV/tar.gz/b22016f564b3e813b0e0211c55560d6e7b56d8c2" | tar -xz --strip-components=1 -C "$tmp"
+          python3 -m py_compile "$tmp/backend/app/main.py" "$tmp/disk-agent/agent.py" "$tmp/scripts/prepare-host.py"
+          bash -n "$tmp/scripts/install-native.sh"
       - name: Test GTK installer disk inventory
         run: |
           python3 -m unittest discover -s installer/gui -p 'test_*.py'

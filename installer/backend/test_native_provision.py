@@ -74,7 +74,8 @@ class NativeProvisionTests(unittest.TestCase):
         self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
         self.assertTrue((self.root / "opt/smb-manager/frontend/index.html").is_file())
         self.assertTrue((self.root / "opt/smb-disk-agent/agent.py").is_file())
-        self.assertTrue((self.root / "etc/systemd/system/smb-manager.service").is_file())
+        manager_unit = (self.root / "etc/systemd/system/smb-manager.service").read_text()
+        self.assertIn("--host 127.0.0.1 --port 8082", manager_unit)
         self.assertTrue(any("smb-manager.service" in call for call in calls))
         self.assertIn(98, events)
 

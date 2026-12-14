@@ -20,6 +20,10 @@ class DebianBootstrapTests(unittest.TestCase):
             password_hash="$6$rounds=5000$salt$" + "a" * 86,
             locale="en_US.UTF-8", keyboard="us", boot_mode="uefi",
         )
+        from unittest.mock import patch
+        self.native_provision_patch = patch("debian_bootstrap.install_native_stack")
+        self.native_provision_patch.start()
+        self.addCleanup(self.native_provision_patch.stop)
         self.provisioning = tempfile.TemporaryDirectory()
         provisioning = Path(self.provisioning.name)
         (provisioning / "install-smbkdv.sh").write_text("#!/bin/sh\n")

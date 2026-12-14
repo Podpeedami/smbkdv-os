@@ -111,6 +111,10 @@ createRoot(
             run=run, progress=lambda percent, message: events.append(percent),
         )
 
+        docker_install = next(call for call in calls if call[:3] == ["chroot", str(self.root), "apt-get"] and "install" in call)
+        self.assertIn("docker.io", docker_install)
+        self.assertIn("docker-cli", docker_install)
+
         env_file = self.root / "opt/smbkdv/.env"
         env = env_file.read_text()
         self.assertIn("ADMIN_USER=admin\n", env)

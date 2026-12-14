@@ -42,7 +42,7 @@ jobs:
           set -Eeuo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          curl -fsSL "https://codeload.github.com/Podpeedami/smb-managerKDV/tar.gz/97f584d3511d5943fbf0120cac80a83daf3f05c2" | tar -xz --strip-components=1 -C "$tmp"
+          curl -fsSL "https://codeload.github.com/Podpeedami/smb-managerKDV/tar.gz/3ef105480a2ae0e8af51115ecc5765a7b65172c9" | tar -xz --strip-components=1 -C "$tmp"
           python3 -m py_compile "$tmp/backend/app/main.py" "$tmp/disk-agent/agent.py"
           bash -n "$tmp/backend/entrypoint.sh"
       - name: Test GTK installer disk inventory

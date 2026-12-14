@@ -471,10 +471,13 @@ class InstallerWindow(Gtk.Window):
         progress_dialog.connect("delete-event", lambda *_args: True)
         buffer = progress_view.get_buffer()
 
-        def append_progress(message):
+        def append_progress(message, percent):
             end_iter = buffer.get_end_iter()
-            buffer.insert(end_iter, message + "\n")
+            buffer.insert(end_iter, f"{percent:3d}%  {message}\\n")
             progress_label.set_text(message)
+            last_percent["value"] = max(0, min(100, percent))
+            progress_bar.set_fraction(last_percent["value"] / 100.0)
+            progress_bar.set_text(f"{last_percent['value']}%")
             return False
 
         outcome = {"ok": False, "message": "Installer did not return a result."}

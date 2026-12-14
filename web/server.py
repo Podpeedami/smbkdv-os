@@ -92,10 +92,16 @@ def system_status() -> dict:
         except OSError:
             pass
 
-    smb_state = command(["/usr/bin/docker", "inspect", "--format={{.State.Status}}", "smb-manager"])
+    smb_service = service_state("smb-manager.service")
+    if smb_service == "unknown":
+        # Compatibility with older installations that still run SMB Manager in Docker.
+        smb_state = command(["/usr/bin/docker", "inspect", "--format={{.State.Status}}", "smb-manager"])
+        smb_manager_state = "active" if smb_state == "running" else ("inactive" if smb_state else "unknown")
+    else:
+        smb_manager_state = smb_service
     services = {
         "Docker": service_state("docker.service"),
-        "SMB Manager": "active" if smb_state == "running" else ("inactive" if smb_state else "unknown"),
+        "SMB Manager": smb_manager_state,
         "Disk agent": service_state("smb-disk-agent.service"),
         "Disk mount root": service_state("smb-disk-mount-root.service"),
         "Dashboard": "active",
@@ -170,7 +176,7 @@ def management_details() -> dict:
             pass
 
     unit_names = [
-        "smbd.service", "nmbd.service", "docker.service",
+        "smb-manager.service", "smbd.service", "nmbd.service", "docker.service",
         "smb-disk-agent.service", "smb-disk-mount-root.service",
         "smbkdv-dashboard.service",
     ]
@@ -295,7 +301,7 @@ def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
         handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"confirmation mismatch"}')
         return True
     if path.endswith("/service"):
-        allowed = {"smbd.service", "nmbd.service"}
+        allowed = {"smb-manager.service", "smbd.service", "nmbd.service"}
         if name not in allowed:
             handler.send_bytes(403, "application/json; charset=utf-8", b'{"error":"service is not manageable"}')
             return True

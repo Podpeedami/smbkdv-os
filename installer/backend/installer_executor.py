@@ -60,7 +60,7 @@ def execute_install_request(
     *,
     inventory_run: Callable[..., str] | None = None,
     command_run: Callable[..., Any] = subprocess.run,
-    progress: Callable[[str, str], None] | None = None,
+    progress: Callable[[str, int, str], None] | None = None,
     partitioner: Callable[..., Any] = partition_and_format,
     bootstrapper: Callable[..., Any] = bootstrap_debian,
     boot_mode_detector: Callable[[], str] | None = None,

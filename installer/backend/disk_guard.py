@@ -54,12 +54,71 @@ def _walk(node: dict[str, Any]):
         yield from _walk(child)
 
 
+def _sysfs_backing_disks(source: str, sysfs_root: str = "/sys/class/block") -> set[str]:
+    """Resolve physical whole disks below partitions and device-mapper nodes.
+
+    Ventoy exposes its ISO filesystem through /dev/mapper/ventoy. Some lsblk
+    versions return status 32 for an inverse query on that mapper node. The
+    kernel sysfs slave graph is the authoritative fallback and does not depend
+    on lsblk's inverse-tree handling.
+    """
+    import os
+    from pathlib import Path
+
+    root = Path(sysfs_root)
+    resolved_source = os.path.realpath(source)
+    name = Path(resolved_source).name
+    pending = [name]
+    visited: set[str] = set()
+    disks: set[str] = set()
+
+    while pending:
+        current = pending.pop()
+        if current in visited:
+            continue
+        visited.add(current)
+        entry = root / current
+        if not entry.exists():
+            continue
+
+        slaves = entry / "slaves"
+        try:
+            children = sorted(item.name for item in slaves.iterdir())
+        except FileNotFoundError:
+            children = []
+        except OSError as exc:
+            raise DiskSafetyError(f"cannot inspect backing devices for {source}: {exc}") from exc
+
+        if children:
+            pending.extend(children)
+            continue
+
+        try:
+            resolved_entry = entry.resolve(strict=True)
+        except OSError as exc:
+            raise DiskSafetyError(f"cannot resolve sysfs device for {source}: {exc}") from exc
+
+        # A partition's sysfs directory is nested below its parent disk.
+        if (entry / "partition").exists():
+            parent = resolved_entry.parent.name
+            parent_entry = root / parent
+            if parent_entry.exists():
+                disks.add(f"/dev/{parent}")
+            continue
+
+        # A leaf block device without a partition marker is a whole device.
+        disks.add(f"/dev/{current}")
+
+    return disks
+
+
 def _root_disk_paths(run: Callable[..., str]) -> set[str]:
     """Return disks backing the live root and installer medium.
 
     Debian Live commonly exposes an overlay root. In that case the read-only
     installer medium is the authoritative physical device that must be kept
-    out of the target set.
+    out of the target set. Device-mapper media (including Ventoy) are resolved
+    through sysfs when lsblk's inverse query cannot handle the mapper node.
     """
     sources: list[str] = []
     try:
@@ -90,6 +149,10 @@ def _root_disk_paths(run: Callable[..., str]) -> set[str]:
                 "lsblk", "--json", "--inverse", "--paths", "--output", "PATH,TYPE", source
             ))
         except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as exc:
+            fallback = _sysfs_backing_disks(source)
+            if fallback:
+                result.update(fallback)
+                continue
             raise DiskSafetyError(f"cannot resolve backing disk for {source}: {exc}") from exc
 
         def visit(node: dict[str, Any]) -> None:

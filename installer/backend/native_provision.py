@@ -59,6 +59,7 @@ def install_native_stack(
         "acl", "ca-certificates", "curl", "gdisk", "e2fsprogs", "iproute2",
         "nodejs", "npm", "parted", "python3", "python3-venv", "samba",
         "samba-common-bin", "smbclient", "util-linux", "openssl",
+        "docker.io", "docker-compose",
     ], env=env)
 
     report(52, "Подготовка исходников SMB Manager")
@@ -138,7 +139,7 @@ def install_native_stack(
                "systemd-networkd-wait-online.service",
                "smb-disk-mount-root.service", "smb-disk-agent.service",
                "smb-manager-prepare.service", "smbd.service",
-               "smb-manager.service", "smbkdv-dashboard.service"])
+               "smb-manager.service", "smbkdv-dashboard.service", "docker.service"])
     report(96, "Проверка установленной конфигурации")
     # Keep the generated token private and do not print it to installer logs.
     if env_file.stat().st_mode & 0o077:

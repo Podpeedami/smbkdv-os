@@ -34,6 +34,8 @@ jobs:
       - name: Validate installer scripts and systemd units
         run: |
           bash -n installer/build-live-iso.sh
+          sh -n installer/live-build/includes.chroot/usr/local/bin/smbkdv-installer
+          sh -n installer/live-build/includes.chroot/etc/xdg/openbox/autostart
       - name: Compile installer Python modules
         run: |
           python3 -m py_compile installer/gui/*.py installer/backend/*.py web/*.py

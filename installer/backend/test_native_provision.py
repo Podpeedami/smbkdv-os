@@ -127,12 +127,16 @@ createRoot(
         dashboard_html = (dashboard / "index.html").read_text()
         self.assertIn("index-test.js", dashboard_html)
         self.assertIn("index-test.css", dashboard_html)
+        self.assertIn("@media(max-width:680px)", dashboard_html)
+        self.assertIn(".nav button{flex:0 0 auto", dashboard_html)
         self.assertTrue((dashboard / "smb-manager-ui/assets/index-test.js").is_file())
         self.assertIn("smbkdv-token", self.patched_main)
         self.assertIn("/smb-manager/api", self.patched_main)
         self.assertIn("__SMBKDV_NAVIGATE__", self.patched_main)
         self.assertIn(":host{", self.patched_css)
         self.assertIn(".dark .app", self.patched_css)
+        self.assertIn("@media(max-width:720px)", self.patched_css)
+        self.assertIn(".app table{min-width:560px", self.patched_css)
         for component in self.patched_components.values():
             self.assertIn("/smb-manager/api", component)
             self.assertIn("smbkdv-token", component)
@@ -145,6 +149,13 @@ createRoot(
         self.assertIn("--host 127.0.0.1 --port 8082", manager_unit)
         self.assertTrue(any("smb-manager.service" in call for call in calls))
         self.assertIn(98, events)
+
+    def test_installer_completion_offers_reboot_after_success(self):
+        installer = Path(__file__).parents[1] / "gui" / "main.py"
+        source = installer.read_text(encoding="utf-8")
+        self.assertIn('result_dialog.add_button("Перезагрузить", Gtk.ResponseType.ACCEPT)', source)
+        self.assertIn('subprocess.run(["systemctl", "reboot"], check=True, timeout=10)', source)
+        self.assertIn('result_dialog.set_default_response(Gtk.ResponseType.ACCEPT)', source)
 
 
 if __name__ == "__main__":

@@ -101,6 +101,10 @@ def install_native_stack(
             "smb-manager-prepare.service", "smb-manager.service",
         ):
             shutil.copy2(systemd / name, root / "etc/systemd/system" / name)
+        manager_unit = root / "etc/systemd/system/smb-manager.service"
+        manager_text = manager_unit.read_text(encoding="utf-8")
+        manager_text = manager_text.replace("--host 0.0.0.0", "--host 127.0.0.1")
+        manager_unit.write_text(manager_text, encoding="utf-8")
         dropin = systemd / "smbd.service.d/smb-manager.conf"
         dropin_target = root / "etc/systemd/system/smbd.service.d/smb-manager.conf"
         dropin_target.parent.mkdir(parents=True, exist_ok=True)

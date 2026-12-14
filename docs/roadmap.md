@@ -42,8 +42,9 @@ The current ISO still validates settings, asks a root-owned local service to rev
 - [ ] Install the host disk agent and mount-root systemd service.
 - [ ] Apply systemd hardening and service ordering.
 - [ ] Generate the admin token locally with restrictive permissions.
-- [ ] Deploy a tested, pinned SMB Manager image.
-- [ ] Verify health and authenticated disk inventory API.
+- [ ] Install the pinned SMB Manager source as a native systemd service.
+- [ ] Run Samba through the host `smbd.service` and verify service ordering.
+- [ ] Verify health and authenticated disk inventory API without a container.
 
 ## Milestone 5 — clean VM validation
 
@@ -52,7 +53,7 @@ The current ISO still validates settings, asks a root-owned local service to rev
 - [ ] Confirm only the explicitly selected OS disk is modified.
 - [ ] Confirm a second attached data disk is unchanged during install and first boot.
 - [ ] Verify web UI, SMB operations, and disk inventory.
-- [ ] Prepare a disposable data disk through the UI and verify host/container mount visibility.
+- [ ] Prepare a disposable data disk through the UI and verify native host mount visibility.
 - [ ] Reboot and verify managed mount restoration and socket persistence.
 - [ ] Test interrupted installation and recovery behavior.
 

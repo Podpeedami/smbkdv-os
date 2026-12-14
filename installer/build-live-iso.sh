@@ -55,7 +55,7 @@ ln -sfn ../smbkdv-installer-install.service config/includes.chroot/etc/systemd/s
 # Force the Live image into a graphical boot and explicitly start LightDM.
 ln -sfn /lib/systemd/system/graphical.target config/includes.chroot/etc/systemd/system/default.target
 ln -sfn /lib/systemd/system/lightdm.service config/includes.chroot/etc/systemd/system/display-manager.service
-ln -sfn ../../lightdm.service config/includes.chroot/etc/systemd/system/graphical.target.wants/lightdm.service
+ln -sfn /lib/systemd/system/lightdm.service config/includes.chroot/etc/systemd/system/graphical.target.wants/lightdm.service
 cp -a "$ROOT_DIR/installer/live-build/includes.chroot/." config/includes.chroot/
 chmod 0755 config/includes.chroot/usr/local/bin/smbkdv-installer
 

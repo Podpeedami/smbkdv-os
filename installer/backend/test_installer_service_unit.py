@@ -15,6 +15,11 @@ class InstallerServiceUnitTests(unittest.TestCase):
         self.assertIn("CAP_SETUID", capabilities)
         self.assertIn("CAP_SETGID", capabilities)
 
+    def test_install_executor_allows_node_v8_jit_in_target_chroot(self):
+        unit = Path(__file__).parents[1] / "live-build/includes.chroot/etc/systemd/system/smbkdv-installer-install.service"
+        content = unit.read_text(encoding="utf-8")
+        self.assertNotIn("MemoryDenyWriteExecute=true", content)
+
 
 if __name__ == "__main__":
     unittest.main()

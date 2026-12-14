@@ -15,10 +15,24 @@ SMB_MANAGER_REF = "934152a18099bcf9d25c129963c9c040765aad5c"
 
 
 def _run(run: Callable[..., Any], argv: list[str], *, env: dict[str, str] | None = None) -> Any:
-    return run(
-        argv, check=True, text=True, encoding="utf-8", errors="replace",
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
-    )
+    try:
+        return run(
+            argv, check=True, text=True, encoding="utf-8", errors="replace",
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+        )
+    except subprocess.CalledProcessError as exc:
+        stdout = (exc.stdout or "").strip().splitlines()
+        stderr = (exc.stderr or "").strip().splitlines()
+        details = []
+        if stdout:
+            details.append("stdout (last 80 lines):\\n" + "\\n".join(stdout[-80:]))
+        if stderr:
+            details.append("stderr (last 120 lines):\\n" + "\\n".join(stderr[-120:]))
+        command = " ".join(str(part) for part in (exc.cmd if isinstance(exc.cmd, (list, tuple)) else [exc.cmd]))
+        suffix = "\\n\\n" + "\\n\\n".join(details) if details else "\\nNo stdout/stderr was captured."
+        raise RuntimeError(
+            f"Command failed with exit status {exc.returncode}: {command}{suffix}"
+        ) from exc
 
 
 def _copy_tree(source: Path, destination: Path) -> None:
@@ -228,10 +242,19 @@ def install_native_stack(
         _patch_smb_frontend(frontend)
         target_frontend = root / "tmp/smbkdv-frontend"
         _copy_tree(frontend, target_frontend)
-        # Run npm in the target root while preserving a deterministic working directory.
-        _run(run, ["chroot", str(root), "/bin/sh", "-c",
-                   "cd /tmp/smbkdv-frontend && npm install --no-audit --no-fund && npm run build -- --base=/smb-manager/"],
-             env=env)
+        # Validate the target's Node runtime before invoking npm. A SIGTRAP here
+        # is otherwise reported by /bin/sh only as exit status 133.
+        _run(run, ["chroot", str(root), "node", "--version"], env=env)
+        _run(run, ["chroot", str(root), "npm", "--version"], env=env)
+        _run(run, ["chroot", str(root), "node", "-e",
+                   "console.log('Node runtime OK:', process.version, process.arch, process.platform)"], env=env)
+        # Run npm as separate commands so a failing install/build retains its own
+        # stdout/stderr and the installer can display the actual failure.
+        _run(run, ["chroot", str(root), "npm", "--prefix", "/tmp/smbkdv-frontend",
+                   "install", "--no-audit", "--no-fund", "--foreground-scripts",
+                   "--loglevel", "verbose"], env=env)
+        _run(run, ["chroot", str(root), "npm", "--prefix", "/tmp/smbkdv-frontend",
+                   "run", "build", "--", "--base=/smb-manager/"], env=env)
         dist = root / "tmp/smbkdv-frontend/dist"
         if not dist.is_dir():
             raise RuntimeError("SMB Manager frontend build did not create dist/")

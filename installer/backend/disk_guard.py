@@ -63,6 +63,7 @@ def _sysfs_backing_disks(source: str, sysfs_root: str = "/sys/class/block") -> s
     on lsblk's inverse-tree handling.
     """
     import os
+    import stat
     from pathlib import Path
 
     root = Path(sysfs_root)
@@ -71,6 +72,23 @@ def _sysfs_backing_disks(source: str, sysfs_root: str = "/sys/class/block") -> s
     source_path = source.split("[", 1)[0].strip()
     resolved_source = os.path.realpath(source_path)
     names = [Path(resolved_source).name, Path(source_path).name]
+
+    # /dev/mapper/<name> is not guaranteed to be a symlink. On some Live/Ventoy
+    # boots it is a block-device node whose realpath remains /dev/mapper/ventoy.
+    # Match its kernel major:minor against sysfs' block-device "dev" attributes.
+    try:
+        device_stat = os.stat(source_path)
+        if stat.S_ISBLK(device_stat.st_mode):
+            wanted = f"{os.major(device_stat.st_rdev)}:{os.minor(device_stat.st_rdev)}"
+            for candidate in root.iterdir():
+                try:
+                    if (candidate / "dev").read_text().strip() == wanted:
+                        names.append(candidate.name)
+                except (OSError, FileNotFoundError):
+                    continue
+    except OSError:
+        pass
+
     pending = list(dict.fromkeys(name for name in names if name))
     visited: set[str] = set()
     disks: set[str] = set()

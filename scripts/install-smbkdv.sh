@@ -8,8 +8,6 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 APP_DIR=/opt/smbkdv
-AGENT_DIR=/opt/smb-disk-agent
-REPO_RAW=https://raw.githubusercontent.com/Podpeedami/smb-managerKDV/96773fbf6a3c603ab7607e66ef915ba8eba5524a
 
 echo "==> Installing Debian dependencies"
 apt-get update
@@ -30,12 +28,6 @@ systemctl enable --now docker
 echo "==> Creating persistent directories"
 install -d -m 0755 /mnt/samba /mnt/smb-manager "$APP_DIR"/{samba,samba-lib,state} "$AGENT_DIR"
 
-echo "==> Installing host disk agent and systemd units"
-curl -fsSL "$REPO_RAW/disk-agent/agent.py" -o "$AGENT_DIR/agent.py"
-chmod 0755 "$AGENT_DIR/agent.py"
-curl -fsSL "$REPO_RAW/disk-agent/smb-disk-agent.service" -o /etc/systemd/system/smb-disk-agent.service
-curl -fsSL "$REPO_RAW/disk-agent/smb-disk-mount-root.service" -o /etc/systemd/system/smb-disk-mount-root.service
-
 echo "==> Creating application environment"
 if [[ ! -s "$APP_DIR/.env" ]]; then
   ADMIN_TOKEN=$(openssl rand -hex 32)
@@ -47,38 +39,15 @@ SMB_SERVER_NAME=$SMB_SERVER_NAME
 WEB_PORT=8082
 EOF
 fi
+chmod 0600 "$APP_DIR/.env"
 
-cat > "$APP_DIR/docker-compose.yml" <<'EOF'
-services:
-  smb-manager:
-    image: ghcr.io/podpeedami/smb-managerkdv:latest
-    container_name: smb-manager
-    restart: unless-stopped
-    env_file:
-      - .env
-    volumes:
-      - /mnt/samba:/srv/samba
-      - /mnt/smb-manager:/mnt/smb-manager:rshared
-      - ./samba:/etc/samba
-      - ./samba-lib:/var/lib/samba
-      - ./state:/state
-      - /run/smb-disk-agent:/run/smb-disk-agent:ro
-    ports:
-      - "${WEB_PORT:-8082}:8000"
-      - "445:445"
-      - "139:139"
-EOF
-
-echo "==> Enabling host services"
-systemctl daemon-reload
-systemctl enable smb-disk-mount-root.service smb-disk-agent.service
-systemctl start smb-disk-mount-root.service
-systemctl restart smb-disk-agent.service
-
-echo "==> Starting SMB Manager"
-cd "$APP_DIR"
-docker compose pull
-docker compose up -d --wait --wait-timeout 90
+echo "==> Installing native SMB Manager systemd service"
+SMB_MANAGER_REF=4ee7c8072f14eb19f24106e2fe35717f1757fadd
+NATIVE_SRC=$(mktemp -d)
+trap 'rm -rf "$NATIVE_SRC"' EXIT
+curl -fsSL "https://codeload.github.com/Podpeedami/smb-managerKDV/tar.gz/$SMB_MANAGER_REF" \
+  | tar -xz --strip-components=1 -C "$NATIVE_SRC"
+bash "$NATIVE_SRC/scripts/install-native.sh"
 
 echo "==> Installing SMBKDV OS web dashboard"
 install -d -m 0755 /opt/smbkdv-dashboard

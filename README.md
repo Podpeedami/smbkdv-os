@@ -45,7 +45,6 @@ Disk reformatting of existing managed filesystems, arbitrary shell access, gener
 - `installer/backend/` — disk safety checks and Debian installation executor.
 - `installer/live-build/` — Debian Live packages and graphical-session configuration.
 - `installer/build-live-iso.sh` — reproducible Live ISO build entry point.
-- `scripts/` — host provisioning helpers and maintenance scripts.
 - `systemd/` — host-side service units.
 - `web/` — read-only web dashboard and tests.
 - `.github/workflows/` — CI build and test workflow.

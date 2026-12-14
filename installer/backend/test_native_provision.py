@@ -21,7 +21,7 @@ class NativeProvisionTests(unittest.TestCase):
         self.web = self.provisioning / "web"
         self.web.mkdir()
         (self.web / "server.py").write_text("# dashboard\n")
-        (self.web / "index.html").write_text("<html></html>\n")
+        (self.web / "index.html").write_text("<html>__SMB_MANAGER_JS_ASSET__ __SMB_MANAGER_CSS_ASSET__</html>\n")
         (self.provisioning / "smbkdv-dashboard.service").write_text("[Service]\nExecStart=/usr/bin/python3 /opt/smbkdv-dashboard/server.py --port 80\n")
 
         source = self.base / "source"
@@ -35,6 +35,33 @@ class NativeProvisionTests(unittest.TestCase):
             "systemd/smb-manager.service": "[Service]\nExecStart=/opt/smb-manager/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8082\n",
             "systemd/smbd.service.d/smb-manager.conf": "[Unit]\n",
             "frontend/package.json": '{"scripts":{"build":"vite build"}}\n',
+            "frontend/src/main.jsx": """const API = '/api';
+function getToken() { return localStorage.getItem('smb_token') || ''; }
+function submit() {
+      localStorage.setItem('smb_token', token.trim());
+      await api('/info');
+
+      onLogin();
+}
+function App() {
+  useEffect(() => {
+    document.body.className = dark ? 'dark' : '';
+    localStorage.setItem('dark', dark ? '1' : '0');
+  }, [dark]);
+}
+function Root() {
+  const [authenticated, setAuthenticated] =
+    useState(Boolean(getToken()));
+  function logout() {
+    localStorage.removeItem('smb_token');
+    setAuthenticated(false);
+  }
+}
+createRoot(
+  document.getElementById('root')
+).render(<Root />);
+""",
+            "frontend/src/style.css": ":root{color-scheme:dark} body.dark .app{color:white}\n",
         }.items():
             target = source / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -55,7 +82,13 @@ class NativeProvisionTests(unittest.TestCase):
             if argv[0] == "chroot" and "/bin/sh" in argv:
                 dist = self.root / "tmp/smbkdv-frontend/dist"
                 dist.mkdir(parents=True, exist_ok=True)
-                (dist / "index.html").write_text("built frontend")
+                assets = dist / "assets"
+                assets.mkdir(parents=True, exist_ok=True)
+                (assets / "index-test.js").write_text("compiled js")
+                (assets / "index-test.css").write_text("compiled css")
+                (dist / "index.html").write_text('<script type="module" src="/smb-manager/assets/index-test.js"></script><link rel="stylesheet" href="/smb-manager/assets/index-test.css">')
+                self.patched_main = (self.root / "tmp/smbkdv-frontend/src/main.jsx").read_text()
+                self.patched_css = (self.root / "tmp/smbkdv-frontend/src/style.css").read_text()
             return SimpleNamespace(stdout="", stderr="", returncode=0)
 
         events = []
@@ -73,6 +106,16 @@ class NativeProvisionTests(unittest.TestCase):
         self.assertEqual(len(token), 64)
         self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
         self.assertTrue((self.root / "opt/smb-manager/frontend/index.html").is_file())
+        dashboard = self.root / "opt/smbkdv-dashboard"
+        dashboard_html = (dashboard / "index.html").read_text()
+        self.assertIn("index-test.js", dashboard_html)
+        self.assertIn("index-test.css", dashboard_html)
+        self.assertTrue((dashboard / "smb-manager-ui/assets/index-test.js").is_file())
+        self.assertIn("smbkdv-token", self.patched_main)
+        self.assertIn("/smb-manager/api", self.patched_main)
+        self.assertIn("__SMBKDV_NAVIGATE__", self.patched_main)
+        self.assertIn(":host{", self.patched_css)
+        self.assertIn(".dark .app", self.patched_css)
         self.assertTrue((self.root / "opt/smb-disk-agent/agent.py").is_file())
         manager_unit = (self.root / "etc/systemd/system/smb-manager.service").read_text()
         self.assertIn("--host 127.0.0.1 --port 8082", manager_unit)

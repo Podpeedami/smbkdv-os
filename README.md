@@ -5,14 +5,14 @@ Debian 13 based NAS appliance for SMB Manager KDV, designed for Proxmox and phys
 ## Architecture
 
 - Debian runs directly on the VM or host.
-- SMB Manager runs in an unprivileged Docker container on port `8082`.
+- SMB Manager runs natively as `smb-manager.service` on port `8082`; Samba runs as the host `smbd.service`.
 - The host disk agent runs as a restricted systemd service.
 - Managed data disks are mounted below `/mnt/smb-manager/<filesystem-uuid>`.
 - Additional data disks are never formatted automatically during OS installation or first boot.
 
 ## Project status
 
-**Experimental development.** The Debian 13 Live ISO boots into the SMBKDV GTK installer. The integrated installer partitions only the explicitly selected system disk, installs Debian and GRUB, then provisions the Docker Engine, host disk agent, SMB Manager, and SMBKDV OS dashboard on first boot. First-boot provisioning is retried after transient failures and is marked complete only after both web services pass their health checks.
+**Experimental development.** The Debian 13 Live ISO boots into the SMBKDV GTK installer. The integrated installer partitions only the explicitly selected system disk, installs Debian and GRUB, then provisions the Docker Engine as an optional runtime, host disk agent, native Samba, SMB Manager, and SMBKDV OS dashboard on first boot. First-boot provisioning is retried after transient failures and is marked complete only after both web services pass their health checks.
 
 The installer is destructive only after explicit exact-device-path confirmation and root-side disk identity revalidation. The ISO remains experimental until disposable Proxmox VM acceptance tests cover BIOS and UEFI, first-boot provisioning, and an unchanged second data disk. Do not use experimental builds on systems containing valuable data.
 
@@ -22,10 +22,10 @@ The SMBKDV OS web dashboard is served on TCP port `8080`. It uses the existing S
 
 Current modules:
 
-- Overview: hostname, Debian version, uptime, load, memory, network addresses, disks, filesystems and containers.
+- Overview: hostname, Debian version, uptime, load, memory, network addresses, disks, filesystems, system services and optional Docker containers.
 - Storage: storage usage and disk inventory. Preparing a new, empty, non-removable disk is available only after exact `FORMAT /dev/...` confirmation; the host disk agent revalidates the device serial, size, major/minor identity, mounts, swap and system-disk protection.
 - SMB: create and remove shares, create and remove users and groups, change user passwords, add group members, and assign user/group RO or RW access. Removing a share does not delete its files.
-- Services: inspect service state and restart the SMB daemons or dashboard.
+- Services: inspect service state and restart SMB Manager, Samba, or the dashboard.
 - Docker: inspect containers and explicitly start, stop or restart a listed container.
 - Network, updates and logs: read-only interface inventory, simulated APT update count, and recent journal entries.
 

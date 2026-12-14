@@ -32,7 +32,7 @@ class NativeProvisionTests(unittest.TestCase):
             "disk-agent/smb-disk-agent.service": "[Service]\n",
             "disk-agent/smb-disk-mount-root.service": "[Service]\n",
             "systemd/smb-manager-prepare.service": "[Service]\n",
-            "systemd/smb-manager.service": "[Service]\n",
+            "systemd/smb-manager.service": "[Service]\nExecStart=/opt/smb-manager/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8082\n",
             "systemd/smbd.service.d/smb-manager.conf": "[Unit]\n",
             "frontend/package.json": '{"scripts":{"build":"vite build"}}\n',
         }.items():

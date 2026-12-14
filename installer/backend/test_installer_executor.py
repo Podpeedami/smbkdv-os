@@ -78,11 +78,11 @@ class InstallerExecutorTests(unittest.TestCase):
         result = execute_install_request(
             self.request, inventory_run=self.inventory(),
             partitioner=partitioner, bootstrapper=bootstrapper,
-            progress=lambda stage, message: events.append(stage),
+            progress=lambda stage, percent, message: events.append((stage, percent)),
         )
         self.assertTrue(result["ok"])
         self.assertEqual(calls, ["partition", "bootstrap"])
-        self.assertEqual(events, ["preflight", "partitioning", "debian", "complete"])
+        self.assertEqual(events, [("preflight", 2), ("partitioning", 5), ("debian", 10), ("provisioning", 98), ("complete", 100)])
 
     def test_changed_identity_stops_before_bootstrap(self):
         calls = []

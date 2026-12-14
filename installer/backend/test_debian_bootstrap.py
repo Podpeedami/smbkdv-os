@@ -28,6 +28,10 @@ class DebianBootstrapTests(unittest.TestCase):
         dashboard.mkdir()
         (dashboard / "server.py").write_text("# dashboard test fixture\\n")
         (dashboard / "index.html").write_text("<html></html>\\n")
+        (dashboard / "asset.bin").write_bytes(bytes.fromhex("62696e6172792d6173736574f0a591"))
+        cache = dashboard / "__pycache__"
+        cache.mkdir()
+        (cache / "server.cpython-313.pyc").write_bytes(bytes.fromhex("a70d0d0af0a591"))
         (provisioning / "smbkdv-dashboard.service").write_text("[Service]\\n")
 
     def tearDown(self):

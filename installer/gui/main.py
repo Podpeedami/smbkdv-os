@@ -105,7 +105,8 @@ def request_install(disk: Disk, config: InstallConfig, confirmation: str, progre
                 pending = bytearray(remainder)
                 message = json.loads(line.decode("utf-8", errors="replace"))
                 if message.get("event") == "stage":
-                    progress(message.get("message", message.get("stage", "Working...")))
+                    progress(int(message.get("percent", 0)),
+                             message.get("message", message.get("stage", "Установка...")))
                 elif "ok" in message:
                     if not message["ok"]:
                         raise RuntimeError(message.get("error", "Installation failed."))
@@ -453,9 +454,13 @@ class InstallerWindow(Gtk.Window):
         )
         progress_dialog.set_default_size(620, 360)
         progress_dialog.set_border_width(16)
-        progress_label = Gtk.Label(label="Starting installer...")
+        progress_label = Gtk.Label(label="Подготовка установки...")
         progress_label.set_xalign(0)
         progress_dialog.get_content_area().pack_start(progress_label, False, False, 8)
+        progress_bar = Gtk.ProgressBar()
+        progress_bar.set_show_text(True)
+        progress_bar.set_text("0%")
+        progress_dialog.get_content_area().pack_start(progress_bar, False, False, 8)
         progress_view = Gtk.TextView()
         progress_view.set_editable(False)
         progress_view.set_cursor_visible(False)
@@ -477,7 +482,10 @@ class InstallerWindow(Gtk.Window):
         def complete(ok, message):
             outcome["ok"] = ok
             outcome["message"] = message
-            progress_label.set_text("Installation completed." if ok else "Installation failed.")
+            progress_label.set_text("Установка завершена." if ok else "Ошибка установки.")
+            if ok:
+                progress_bar.set_fraction(1.0)
+                progress_bar.set_text("100%")
             progress_dialog.response(Gtk.ResponseType.OK)
             return False
 
@@ -485,11 +493,11 @@ class InstallerWindow(Gtk.Window):
             try:
                 result = request_install(
                     disk, config, typed,
-                    lambda message: GLib.idle_add(append_progress, message),
+                    lambda percent, message: GLib.idle_add(append_progress, message, percent),
                 )
                 GLib.idle_add(complete, True, result.get("message", "Installation completed."))
             except Exception as exc:
-                GLib.idle_add(append_progress, str(exc))
+                GLib.idle_add(append_progress, str(exc), int(progress_bar.get_fraction() * 100))
                 GLib.idle_add(complete, False, str(exc))
 
         threading.Thread(target=worker, daemon=True).start()

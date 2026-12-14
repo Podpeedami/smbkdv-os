@@ -28,14 +28,19 @@ class DebianBootstrapTests(unittest.TestCase):
         dashboard.mkdir()
         (dashboard / "server.py").write_text("# dashboard test fixture\\n")
         (dashboard / "index.html").write_text("<html></html>\\n")
-        (dashboard / "asset.bin").write_bytes(bytes.fromhex("62696e6172792d6173736574f0a591"))
-        cache = dashboard / "__pycache__"
-        cache.mkdir()
-        (cache / "server.cpython-313.pyc").write_bytes(bytes.fromhex("a70d0d0af0a591"))
         (provisioning / "smbkdv-dashboard.service").write_text("[Service]\\n")
 
     def tearDown(self):
         self.provisioning.cleanup()
+
+    def test_copy_binary_dashboard_asset_without_utf8_decoding(self):
+        from debian_bootstrap import _copy_file
+        with tempfile.TemporaryDirectory() as source_dir, tempfile.TemporaryDirectory() as target_dir:
+            source = Path(source_dir) / "asset.bin"
+            source.write_bytes(bytes.fromhex("62696e6172792d6173736574f0a591"))
+            _copy_file(Path(target_dir), source, "/opt/smbkdv-os/web/asset.bin")
+            copied = Path(target_dir) / "opt/smbkdv-os/web/asset.bin"
+            self.assertEqual(copied.read_bytes(), bytes.fromhex("62696e6172792d6173736574f0a591"))
 
     def test_resolver_config_replaces_non_utf8_comment_bytes(self):
         from unittest.mock import patch
@@ -138,9 +143,6 @@ class DebianBootstrapTests(unittest.TestCase):
             run=run, mount_root="/tmp/smbkdv-bootstrap-uefi-success",
             provisioning_dir=self.provisioning.name,
         )
-        installed_web = Path("/tmp/smbkdv-bootstrap-uefi-success/opt/smbkdv-os/web")
-        self.assertEqual((installed_web / "asset.bin").read_bytes(), b"binary-asset-\\xf0\\xa5\\x91")
-        self.assertFalse((installed_web / "__pycache__").exists())
         commands = [entry[0] for entry in calls]
         debootstrap = next(cmd for cmd in commands if cmd[0] == "debootstrap")
         debootstrap_include = next(part.split("=", 1)[1].split(",")

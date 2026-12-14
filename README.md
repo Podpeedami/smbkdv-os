@@ -5,7 +5,7 @@ Debian 13 based NAS appliance for SMB Manager KDV, designed for Proxmox and phys
 ## Architecture
 
 - Debian runs directly on the VM or host.
-- SMB Manager runs natively as `smb-manager.service` on port `8082`; Samba runs as the host `smbd.service`.
+- SMB Manager runs natively as `smb-manager.service` on localhost port `8082`, behind the main dashboard; Samba runs as the host `smbd.service`.
 - The host disk agent runs as a restricted systemd service.
 - Managed data disks are mounted below `/mnt/smb-manager/<filesystem-uuid>`.
 - Additional data disks are never formatted automatically during OS installation or first boot.

@@ -17,7 +17,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <body>
 <div class="layout">
 <aside class="side"><div class="brand">SMB<span>KDV</span> OS</div><nav class="nav">
-<button class="active" data-view="overview">◈ Обзор</button><small>Хранилище</small><button data-view="storage">▤ Диски</button><button data-view="shares">▧ Общие папки</button><button data-view="users">♙ Пользователи</button><button data-view="groups">♟ Группы</button><small>Система</small><button data-view="services">⚙ Службы</button><button data-view="docker">▦ Docker</button><button data-view="network">⌁ Сеть</button><button data-view="updates">↻ Обновления</button><button data-view="logs">≡ Журналы</button>
+<button class="active" data-view="overview">◈ Обзор</button><small>SMB Manager</small><button data-view="smb-dashboard">◈ Управление SMB</button><button data-view="smb-storages">▤ Хранилища</button><button data-view="smb-disks">▧ Физические диски</button><button data-view="smb-shares">▣ SMB-папки</button><button data-view="smb-users">♙ Пользователи</button><button data-view="smb-groups">♟ Группы</button><button data-view="smb-files">▤ Файловый менеджер</button><small>Система</small><button data-view="services">⚙ Службы</button><button data-view="docker">▦ Docker</button><button data-view="network">⌁ Сеть</button><button data-view="updates">↻ Обновления</button><button data-view="logs">≡ Журналы</button>
 </nav></aside>
 <main>
 <header class="top"><div><div class="eyebrow">Панель управления сервером</div><div class="title" id="hostname">SMBKDV OS</div><div class="sub" id="os">Подключение к серверу…</div></div><div class="pill" id="updated">Ожидание данных</div></header>
@@ -38,6 +38,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
   <div id="details" class="empty">Данные загружаются только по запросу.</div>
 </section>
 </div>
+<div id="smb-manager-host" class="hidden" style="width:100%;min-width:0"></div>
 <section id="adminview" class="hidden">
   <div class="card">
     <div class="sectionhead" id="viewTitle">Управление</div>
@@ -205,5 +206,72 @@ $("viewBody").addEventListener("click",async e=>{
 });
 
 if(token)refresh();setInterval(refresh,10000);
+</script>
+
+<script>
+let smbManagerLoaded=false;
+function prepareSmbManager(){
+ const host=$("smb-manager-host");
+ if(!host)throw Error("Не найден контейнер SMB Manager");
+ if(!host.shadowRoot){
+  const shadow=host.attachShadow({mode:"open"});
+  const style=document.createElement("link");
+  style.rel="stylesheet";
+  style.href="/smb-manager/assets/__SMB_MANAGER_CSS_ASSET__";
+  const root=document.createElement("div");
+  root.id="smb-manager-react-root";
+  shadow.append(style,root);
+  window.__SMBKDV_REACT_ROOT__=root;
+ }else{
+  window.__SMBKDV_REACT_ROOT__=host.shadowRoot.getElementById("smb-manager-react-root");
+ }
+ if(!window.__SMBKDV_REACT_ROOT__)throw Error("Не удалось создать React root SMB Manager");
+}
+function ensureSmbManager(){
+ prepareSmbManager();
+ if(smbManagerLoaded)return;
+ smbManagerLoaded=true;
+ const script=document.createElement("script");
+ script.type="module";
+ script.src="/smb-manager/assets/__SMB_MANAGER_JS_ASSET__";
+ script.onerror=()=>{
+  smbManagerLoaded=false;
+  window.__SMBKDV_REACT_ROOT__.textContent="Не удалось загрузить интерфейс SMB Manager. Обновите страницу и проверьте доступность JS-файла.";
+ };
+ document.head.append(script);
+}
+const smbOriginalLoadView=loadView;
+loadView=async function(view){
+ const isSmb=view.startsWith("smb-");
+ $("overviewContent").classList.toggle("hidden",view!=="overview");
+ $("adminview").classList.toggle("hidden",view==="overview"||isSmb);
+ $("smb-manager-host").classList.toggle("hidden",!isSmb);
+ navButtons.forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+ if(!isSmb){await smbOriginalLoadView(view);return;}
+ if(!token){$("login").classList.remove("hidden");return;}
+ const pages={"smb-dashboard":"dashboard","smb-storages":"storages","smb-disks":"disks","smb-shares":"shares","smb-users":"users","smb-groups":"groups","smb-files":"files"};
+ const page=pages[view]||"dashboard";
+ window.__SMBKDV_PENDING_PAGE__=page;
+ ensureSmbManager();
+ if(window.__SMBKDV_NAVIGATE__)window.__SMBKDV_NAVIGATE__(page);
+};
+const smbOriginalLogin=login;
+login=async function(){
+ await smbOriginalLogin();
+ if(token){
+  window.dispatchEvent(new Event("smbkdv:auth-changed"));
+  ensureSmbManager();
+ }
+};
+window.addEventListener("smbkdv:auth-changed",()=>{
+ token=sessionStorage.getItem("smbkdv-token")||"";
+ if(token){$("login").classList.add("hidden");ensureSmbManager();}
+});
+window.addEventListener("smbkdv:logout",()=>{
+ token="";
+ sessionStorage.removeItem("smbkdv-token");
+ $("login").classList.remove("hidden");
+});
+if(token)ensureSmbManager();
 </script>
 </body></html>

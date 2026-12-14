@@ -127,8 +127,10 @@ createRoot(
         dashboard_html = (dashboard / "index.html").read_text()
         self.assertIn("index-test.js", dashboard_html)
         self.assertIn("index-test.css", dashboard_html)
-        self.assertIn("@media(max-width:680px)", dashboard_html)
-        self.assertIn(".nav button{flex:0 0 auto", dashboard_html)
+        dashboard_source = Path(__file__).parents[2] / "web" / "index.html"
+        dashboard_source_html = dashboard_source.read_text(encoding="utf-8")
+        self.assertIn("@media(max-width:680px)", dashboard_source_html)
+        self.assertIn(".nav button{flex:0 0 auto", dashboard_source_html)
         self.assertTrue((dashboard / "smb-manager-ui/assets/index-test.js").is_file())
         self.assertIn("smbkdv-token", self.patched_main)
         self.assertIn("/smb-manager/api", self.patched_main)

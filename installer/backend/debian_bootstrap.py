@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 from disk_guard import DiskIdentity, DiskSafetyError
 from disk_operations import partition_path
+from native_provision import install_native_stack
 
 HOSTNAME = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
 USERNAME = re.compile(r"^[a-z_][a-z0-9_-]{0,30}$")
@@ -124,6 +125,7 @@ def bootstrap_debian(
     run: Callable[..., Any] = subprocess.run,
     mount_root: str = "/mnt/smbkdv-target",
     provisioning_dir: str = "/opt/smbkdv-installer/provisioning",
+    progress: Callable[[int, str], None] | None = None,
 ) -> None:
     """Install Debian 13 and GRUB on the already partitioned selected disk."""
     validate_target_config(config)
@@ -131,6 +133,10 @@ def bootstrap_debian(
         raise TypeError("root-side disk revalidation callback is required")
     if not expected.path.startswith("/dev/"):
         raise BootstrapError("invalid target disk")
+
+    def report(percent: int, message: str) -> None:
+        if progress:
+            progress(percent, message)
 
     root = Path(mount_root)
     if root.exists() and any(root.iterdir()):
@@ -148,6 +154,7 @@ def bootstrap_debian(
             raise DiskSafetyError("selected disk identity changed during Debian installation")
 
     try:
+        report(4, "Подключение разделов выбранного системного диска")
         verify()
         _run(run, ["mount", p2, str(root)])
         mounts.append(str(root))
@@ -161,6 +168,7 @@ def bootstrap_debian(
             mounts.append(str(efi))
             allowed_mountpoints.add(str(efi))
 
+        report(10, "Установка базовой системы Debian 13")
         verify()
         include = [
             "linux-image-amd64", "systemd", "systemd-sysv", "sudo",
@@ -177,6 +185,7 @@ def bootstrap_debian(
             "https://deb.debian.org/debian",
         ], env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
 
+        report(24, "Настройка пользователя, сети, локали и часового пояса")
         _write(root, "/etc/hostname", config.hostname + "\n")
         _write(root, "/etc/hosts", "127.0.0.1 localhost\n127.0.1.1 " + config.hostname + "\n")
         _write(root, "/etc/timezone", config.timezone + "\n")
@@ -225,6 +234,7 @@ def bootstrap_debian(
             _run(run, ["mount", "--bind", source, str(dest)])
             mounts.append(str(dest))
 
+        report(32, "Установка системных пакетов и ядра")
         verify()
         noninteractive = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
         _run(run, ["chroot", str(root), "apt-get", "update"], env=noninteractive)
@@ -233,6 +243,7 @@ def bootstrap_debian(
                    "sudo", "openssh-server", "ca-certificates", "curl",
                    "gnupg", "locales", "keyboard-configuration"], env=noninteractive)
 
+        report(38, "Установка загрузчика GRUB")
         if config.boot_mode == "bios":
             # grub-pc is deliberately excluded from debootstrap and installed
             # only after its exact target disk has been preseeded.
@@ -264,37 +275,13 @@ def bootstrap_debian(
         _run(run, ["chroot", str(root), "systemctl", "enable", "systemd-networkd"])
         _run(run, ["chroot", str(root), "systemctl", "enable", "systemd-networkd-wait-online.service"])
 
-        # Install the appliance host-provisioning script into the target.
-        # It runs once on first boot, after networking is available.
+        report(40, "Установка служб SMBKDV OS до первой перезагрузки")
         provisioning = Path(provisioning_dir)
-        setup_script = provisioning / "install-smbkdv.sh"
-        firstboot_unit = provisioning / "smbkdv-firstboot.service"
-        if not setup_script.is_file() or not firstboot_unit.is_file():
-            raise BootstrapError("SMBKDV first-boot provisioning files are missing from the installer")
-        _write(root, "/opt/smbkdv-os/install-smbkdv.sh",
-               setup_script.read_text(encoding="utf-8"), 0o750)
-        _write(root, "/etc/systemd/system/smbkdv-firstboot.service",
-               firstboot_unit.read_text(encoding="utf-8"), 0o644)
-
-        dashboard_dir = provisioning / "web"
-        dashboard_unit = provisioning / "smbkdv-dashboard.service"
-        if not (dashboard_dir / "server.py").is_file() or not (dashboard_dir / "index.html").is_file():
-            raise BootstrapError("SMBKDV dashboard files are missing from the installer")
-        if not dashboard_unit.is_file():
-            raise BootstrapError("SMBKDV dashboard systemd unit is missing from the installer")
-        for source in dashboard_dir.rglob("*"):
-            if not source.is_file():
-                continue
-            # Python bytecode is generated during tests/builds and must not be
-            # shipped with the dashboard. Other assets are copied as raw bytes.
-            if "__pycache__" in source.parts or source.suffix in {".pyc", ".pyo"}:
-                continue
-            relative = source.relative_to(dashboard_dir)
-            _copy_file(root, source, f"/opt/smbkdv-os/web/{relative}", 0o644)
-        _write(root, "/opt/smbkdv-os/smbkdv-dashboard.service",
-               dashboard_unit.read_text(encoding="utf-8"), 0o644)
-        verify()
-        _run(run, ["chroot", str(root), "systemctl", "enable", "smbkdv-firstboot.service"])
+        install_native_stack(
+            root, provisioning, config.username, config.password_hash,
+            run=run,
+            progress=lambda percent, message: report(percent, message),
+        )
         verify()
     except Exception as exc:
         primary_error = exc

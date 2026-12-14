@@ -94,14 +94,14 @@ def execute_install_request(
             expected, run=inventory_run, allowed_mountpoints=allowed_mountpoints
         )
 
-    def emit(stage: str, message: str) -> None:
+    def emit(stage: str, percent: int, message: str) -> None:
         if progress is not None:
-            progress(stage, message)
+            progress(stage, percent, message)
 
-    emit("preflight", "Rechecking selected disk identity and safety.")
+    emit("preflight", 2, "Проверка выбранного системного диска и защиты данных.")
     verify()
 
-    emit("partitioning", "Creating the reviewed GPT partition layout and filesystems.")
+    emit("partitioning", 5, "Разметка выбранного системного диска и создание файловых систем.")
     partitioner(
         expected,
         boot_mode=config.boot_mode,
@@ -111,21 +111,22 @@ def execute_install_request(
         run=command_run,
     )
 
-    emit("debian", "Installing Debian 13 and configuring the target system.")
+    emit("debian", 10, "Установка Debian 13 и настройка системы.")
     bootstrapper(
         expected,
         config,
         revalidate=verify,
         run=command_run,
+        progress=lambda percent, message: emit("provisioning", percent, message),
     )
 
-    emit("complete", "Debian base installation and bootloader setup completed.")
+    emit("complete", 100, "Debian и все службы SMBKDV OS установлены.")
     return {
         "protocol": 1,
         "ok": True,
         "action": "install",
         "identity": expected.to_dict(),
-        "message": "Base Debian installation completed. SMBKDV host provisioning is not part of this stage.",
+        "message": "Debian 13, SMB Manager, Samba, disk agent and SMBKDV dashboard are installed. Remove the ISO and reboot.",
     }
 
 
@@ -170,10 +171,11 @@ def serve(path: str = SOCKET_PATH) -> None:
                         raise InstallRequestError("request is too large or not newline-terminated")
                     request = json.loads(bytes(chunks).split(b"\n", 1)[0].decode("utf-8", errors="replace"))
 
-                    def progress(stage: str, message: str) -> None:
-                        print(f"[{stage}] {message}", flush=True)
+                    def progress(stage: str, percent: int, message: str) -> None:
+                        print(f"[{percent:3d}%] [{stage}] {message}", flush=True)
                         try:
-                            _send(connection, {"protocol": 1, "event": "stage", "stage": stage, "message": message})
+                            _send(connection, {"protocol": 1, "event": "stage", "stage": stage,
+                                               "percent": percent, "message": message})
                         except OSError:
                             # A disconnected GUI must not interrupt a confirmed install.
                             pass

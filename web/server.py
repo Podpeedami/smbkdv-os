@@ -106,7 +106,7 @@ def system_status() -> dict:
         "SMB Manager": smb_manager_state,
         "Disk agent": service_state("smb-disk-agent.service"),
         "Disk mount root": service_state("smb-disk-mount-root.service"),
-        "Dashboard": "active",
+        "Dashboard": service_state("smbkdv-dashboard.service"),
     }
     containers = []
     docker_raw = command(["/usr/bin/docker", "ps", "--format", "{{json .}}"])

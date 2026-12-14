@@ -230,6 +230,15 @@ SMB_ROUTES = {
 }
 
 
+def smb_query_allowed(method: str, upstream_path: str) -> bool:
+    return (method, upstream_path) in {
+        ("GET", "/api/files/list"),
+        ("GET", "/api/files/download"),
+        ("POST", "/api/files/upload"),
+        ("DELETE", "/api/files/delete"),
+    }
+
+
 def proxy_smb_api(handler: BaseHTTPRequestHandler, method: str) -> bool:
     parsed = urlparse(handler.path)
     if parsed.path.startswith("/smb-manager/api/"):
@@ -240,7 +249,7 @@ def proxy_smb_api(handler: BaseHTTPRequestHandler, method: str) -> bool:
         return False
 
     allowed = any(pattern.fullmatch(upstream_path) for pattern in SMB_ROUTES.get(method, ()))
-    query_allowed = method == "GET" and upstream_path in {"/api/files/list", "/api/files/download"}
+    query_allowed = smb_query_allowed(method, upstream_path)
     if not allowed or (parsed.query and not query_allowed):
         handler.send_bytes(404, "application/json; charset=utf-8", b'{"error":"unsupported endpoint"}')
         return True

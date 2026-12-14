@@ -133,8 +133,8 @@ def _resolve_frontend_assets(dist: Path, dashboard: Path) -> None:
     if not index.is_file() or not assets.is_dir():
         raise RuntimeError("SMB Manager frontend build is missing index.html or assets/")
     markup = index.read_text(encoding="utf-8")
-    js_matches = re.findall(r"<script[^>]+src=['"]([^'"]+\.js)['"]", markup)
-    css_matches = re.findall(r"<link[^>]+href=['"]([^'"]+\.css)['"]", markup)
+    js_matches = re.findall(r"<script[^>]+src=['\"]([^'\"]+\.js)['\"]", markup)
+    css_matches = re.findall(r"<link[^>]+href=['\"]([^'\"]+\.css)['\"]", markup)
     if len(js_matches) != 1 or len(css_matches) != 1:
         raise RuntimeError("SMB Manager build must expose exactly one JS bundle and one CSS bundle")
     js_name = Path(js_matches[0]).name

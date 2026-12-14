@@ -75,7 +75,7 @@ class DashboardTests(unittest.TestCase):
             input="right-password\\n", text=True, capture_output=True, check=True).stdout.strip()
         class Handler:
             path = "/api/login"
-            headers = {"Content-Length": "24"}
+            headers = {"Content-Length": "25"}
             rfile = io.BytesIO(b'{"password":"wrong-pass"}')
             response = None
             def send_bytes(self, status, content_type, body): self.response = (status, content_type, body)

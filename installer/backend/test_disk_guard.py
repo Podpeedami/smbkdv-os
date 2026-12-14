@@ -166,6 +166,11 @@ class DiskGuardTests(unittest.TestCase):
                 _root_disk_paths(fake_run, sysfs_root=str(root)),
                 {"/dev/sdc"},
             )
+            from disk_guard import _sysfs_backing_disks
+            self.assertEqual(
+                _sysfs_backing_disks(str(dev / "mapper" / "ventoy") + "[/live]", sysfs_root=str(root)),
+                {"/dev/sdc"},
+            )
 
 
 if __name__ == "__main__":

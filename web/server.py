@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import ctypes.util
 import hmac
 import json
 import os
@@ -272,6 +274,45 @@ def proxy_smb_api(handler: BaseHTTPRequestHandler, method: str) -> bool:
     return True
 
 
+def handle_login(handler: BaseHTTPRequestHandler) -> bool:
+    if urlparse(handler.path).path != "/api/login":
+        return False
+    try:
+        length = int(handler.headers.get("Content-Length", "0"))
+        if length < 1 or length > 8192:
+            raise ValueError("invalid body length")
+        data = json.loads(handler.rfile.read(length))
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid login request"}')
+        return True
+    password = data.get("password") if isinstance(data, dict) else None
+    expected_hash = os.environ.get("ADMIN_PASSWORD_HASH", "")
+    expected_user = os.environ.get("ADMIN_USER", "")
+    token = os.environ.get("ADMIN_TOKEN", "")
+    valid = False
+    if isinstance(password, str) and password and token:
+        if expected_hash and expected_user:
+            try:
+                library = ctypes.util.find_library("crypt") or "libcrypt.so.1"
+                crypt_lib = ctypes.CDLL(library)
+                crypt_fn = crypt_lib.crypt
+                crypt_fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+                crypt_fn.restype = ctypes.c_char_p
+                candidate = crypt_fn(password.encode("utf-8"), expected_hash.encode("ascii"))
+                valid = bool(candidate) and hmac.compare_digest(candidate.decode("ascii"), expected_hash)
+            except (OSError, UnicodeError, AttributeError):
+                valid = False
+        else:
+            # Compatibility for older installations where the token itself was entered.
+            valid = hmac.compare_digest(password, token)
+    if not valid:
+        handler.send_bytes(401, "application/json; charset=utf-8", b'{"error":"invalid credentials"}')
+        return True
+    body = json.dumps({"token": token}).encode("utf-8")
+    handler.send_bytes(200, "application/json; charset=utf-8", body)
+    return True
+
+
 def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
     path = urlparse(handler.path).path
     if path not in {"/api/actions/service", "/api/actions/container"}:
@@ -301,7 +342,10 @@ def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
         handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"confirmation mismatch"}')
         return True
     if path.endswith("/service"):
-        allowed = {"smb-manager.service", "smbd.service", "nmbd.service"}
+        allowed = {
+            "smb-manager.service", "smbd.service", "nmbd.service",
+            "smb-disk-agent.service", "smbkdv-dashboard.service",
+        }
         if name not in allowed:
             handler.send_bytes(403, "application/json; charset=utf-8", b'{"error":"service is not manageable"}')
             return True
@@ -357,6 +401,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
+        if handle_login(self):
+            return
         if handle_system_action(self):
             return
         if not proxy_smb_api(self, "POST"):
@@ -407,7 +453,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--port", type=int, default=80)
     args = parser.parse_args()
     if not os.environ.get("ADMIN_TOKEN"):
         raise SystemExit("ADMIN_TOKEN is required")

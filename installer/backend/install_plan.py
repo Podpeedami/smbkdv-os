@@ -54,6 +54,16 @@ _CRYPT_HASH = re.compile(r"^\$(?:y|gy|2[aby]|5|6)\$[^\s:]{10,}$")
 _WHOLE_DISK = re.compile(r"^/dev/(?:sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+)$")
 
 
+def validate_password(password: str, confirmation: str) -> None:
+    """Validate the local account password before hashing it."""
+    if not isinstance(password, str) or len(password) < 4:
+        raise InstallPlanError("Password must contain at least 4 characters.")
+    if password != confirmation:
+        raise InstallPlanError("The passwords do not match.")
+    if "\\n" in password or "\\r" in password:
+        raise InstallPlanError("Password must not contain line breaks.")
+
+
 def validate_config(config: InstallConfig) -> None:
     if not _HOSTNAME.fullmatch(config.hostname):
         raise InstallPlanError("hostname must be a valid RFC-style host label")

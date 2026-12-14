@@ -76,8 +76,6 @@ def install_native_stack(
 
         report(60, "Сборка веб-интерфейса SMB Manager")
         frontend = Path(temp_name) / "frontend"
-        _run(run, ["chroot", str(root), "npm", "install", "--no-audit", "--no-fund"],
-             env=env) if False else None
         # Run npm in the target root while preserving a deterministic working directory.
         _run(run, ["chroot", str(root), "/bin/sh", "-c",
                    "cd /tmp/smbkdv-frontend && npm install --no-audit --no-fund && npm run build"],

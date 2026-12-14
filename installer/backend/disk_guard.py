@@ -66,9 +66,12 @@ def _sysfs_backing_disks(source: str, sysfs_root: str = "/sys/class/block") -> s
     from pathlib import Path
 
     root = Path(sysfs_root)
-    resolved_source = os.path.realpath(source)
-    name = Path(resolved_source).name
-    pending = [name]
+    # findmnt may report mapper aliases, including /dev/mapper/ventoy.
+    # Resolve both the alias and the kernel device name; sysfs uses dm-N.
+    source_path = source.split("[", 1)[0].strip()
+    resolved_source = os.path.realpath(source_path)
+    names = [Path(resolved_source).name, Path(source_path).name]
+    pending = list(dict.fromkeys(name for name in names if name))
     visited: set[str] = set()
     disks: set[str] = set()
 
@@ -149,11 +152,20 @@ def _root_disk_paths(run: Callable[..., str], sysfs_root: str = "/sys/class/bloc
                 "lsblk", "--json", "--inverse", "--paths", "--output", "PATH,TYPE", source
             ))
         except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as exc:
-            fallback = _sysfs_backing_disks(source, sysfs_root=sysfs_root)
+            try:
+                fallback = _sysfs_backing_disks(source, sysfs_root=sysfs_root)
+            except DiskSafetyError as fallback_error:
+                raise DiskSafetyError(
+                    f"cannot resolve backing disk for {source}: lsblk failed ({exc}); "
+                    f"sysfs fallback failed ({fallback_error})"
+                ) from exc
             if fallback:
                 result.update(fallback)
                 continue
-            raise DiskSafetyError(f"cannot resolve backing disk for {source}: {exc}") from exc
+            raise DiskSafetyError(
+                f"cannot resolve backing disk for {source}: lsblk failed ({exc}); "
+                "sysfs fallback found no physical backing device"
+            ) from exc
 
         def visit(node: dict[str, Any]) -> None:
             if node.get("type") in ("disk", "rom", "loop") and node.get("path"):

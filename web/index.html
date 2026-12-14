@@ -169,9 +169,11 @@ async function loadView(view){
    if(view==="network")$("viewBody").innerHTML=table(["Интерфейс","Состояние","MAC","IP"],(d.network_interfaces||[]).map(n=>[esc(n.name),esc(n.state),esc(n.mac),(n.addresses||[]).map(esc).join(", ")]));
    if(view==="services")$("viewBody").innerHTML=table(["Служба","Состояние","Управление"],Object.entries(d.systemd_units||{}).map(([k,v])=>{
     const managed=["smb-manager.service","smbd.service","nmbd.service","smb-disk-agent.service","smbkdv-dashboard.service"].includes(k);
-    const controls=managed
-      ? actionButton("Запустить","service:start:"+k)+" "+actionButton("Остановить","service:stop:"+k)+" "+actionButton("Перезапустить","service:restart:"+k)
-      : "Только просмотр";
+    const controls=k==="smbkdv-dashboard.service"
+      ? actionButton("Перезапустить","service:restart:"+k)
+      : managed
+        ? actionButton("Запустить","service:start:"+k)+" "+actionButton("Остановить","service:stop:"+k)+" "+actionButton("Перезапустить","service:restart:"+k)
+        : "Только просмотр";
     return [esc(k),state(v),controls];
    }));
    if(view==="docker"){const s=await refreshStatus();$("viewBody").innerHTML=table(["Контейнер","Образ","Состояние","Порты","Управление"],(s.containers||[]).map(x=>[esc(x.name),esc(x.image),esc(x.status),esc(x.ports),actionButton("Запустить","container:start:"+x.name)+" "+actionButton("Остановить","container:stop:"+x.name)+" "+actionButton("Перезапустить","container:restart:"+x.name)]));}

@@ -1,5 +1,8 @@
 import importlib.util
+import io
+import json
 import os
+import subprocess
 import re
 import shutil
 import tempfile
@@ -51,6 +54,35 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(module.SMB_ROUTES.get("PATCH", ()), ())
         self.assertFalse(any(p.fullmatch("/api/users/../etc/passwd") for p in module.SMB_ROUTES["DELETE"]))
 
+    def test_installer_password_login_returns_generated_admin_token(self):
+        password = "test-admin-password"
+        password_hash = subprocess.run(["openssl", "passwd", "-6", "-salt", "smbkdvtest"],
+            input=password + "\\n", text=True, capture_output=True, check=True).stdout.strip()
+        class Handler:
+            path = "/api/login"
+            headers = {"Content-Length": str(len(json.dumps({"password": password})))}
+            rfile = io.BytesIO(json.dumps({"password": password}).encode("utf-8"))
+            response = None
+            def send_bytes(self, status, content_type, body): self.response = (status, content_type, body)
+        handler = Handler()
+        with patch.dict(module.os.environ, {"ADMIN_USER":"admin", "ADMIN_PASSWORD_HASH":password_hash, "ADMIN_TOKEN":"private-generated-token"}):
+            self.assertTrue(module.handle_login(handler))
+        self.assertEqual(handler.response[0], 200)
+        self.assertEqual(json.loads(handler.response[2])["token"], "private-generated-token")
+
+    def test_installer_password_login_rejects_wrong_password(self):
+        password_hash = subprocess.run(["openssl", "passwd", "-6", "-salt", "smbkdvtest"],
+            input="right-password\\n", text=True, capture_output=True, check=True).stdout.strip()
+        class Handler:
+            path = "/api/login"
+            headers = {"Content-Length": "24"}
+            rfile = io.BytesIO(b'{"password":"wrong-pass"}')
+            response = None
+            def send_bytes(self, status, content_type, body): self.response = (status, content_type, body)
+        handler = Handler()
+        with patch.dict(module.os.environ, {"ADMIN_USER":"admin", "ADMIN_PASSWORD_HASH":password_hash, "ADMIN_TOKEN":"private-generated-token"}):
+            self.assertTrue(module.handle_login(handler))
+        self.assertEqual(handler.response[0], 401)
     def test_management_inventory_is_read_only_and_returns_sections(self):
         with patch.object(module, "system_status", return_value={"disks": []}), patch.object(module, "command", return_value=""):
             details = module.management_details()

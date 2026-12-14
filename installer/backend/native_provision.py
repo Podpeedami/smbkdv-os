@@ -112,6 +112,33 @@ def _patch_smb_frontend(frontend: Path) -> None:
     )
     main_path.write_text(main, encoding="utf-8")
 
+    for component in ("FileManager.jsx", "StoragePage.jsx", "DiskPage.jsx"):
+        component_path = frontend / "src" / component
+        if not component_path.is_file():
+            raise RuntimeError(f"SMB Manager frontend component is missing: {component}")
+        component_source = component_path.read_text(encoding="utf-8")
+        component_source = _replace_source_once(
+            component_source, "const API = '/api';", "const API = '/smb-manager/api';",
+            f"{component} API proxy",
+        )
+        component_source = component_source.replace(
+            "localStorage.getItem('smb_token')", "sessionStorage.getItem('smbkdv-token')"
+        ).replace(
+            'localStorage.getItem("smb_token")', 'sessionStorage.getItem("smbkdv-token")'
+        )
+        if "localStorage.getItem('smb_token')" in component_source or 'localStorage.getItem("smb_token")' in component_source:
+            raise RuntimeError(f"{component} still reads an independent token store")
+        component_path.write_text(component_source, encoding="utf-8")
+
+    for page_css in ("StoragePage.css", "DiskPage.css"):
+        page_css_path = frontend / "src" / page_css
+        if not page_css_path.is_file():
+            raise RuntimeError(f"SMB Manager stylesheet is missing: {page_css}")
+        page_css_path.write_text(
+            page_css_path.read_text(encoding="utf-8").replace("body.dark", ".dark"),
+            encoding="utf-8",
+        )
+
     css = css_path.read_text(encoding="utf-8")
     css = _replace_source_once(css, ":root{", ":host{", "Shadow DOM root selector")
     css = css.replace("body.dark", ".dark")

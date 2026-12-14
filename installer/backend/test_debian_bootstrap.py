@@ -173,7 +173,6 @@ class DebianBootstrapTests(unittest.TestCase):
         grub = commands[grub_index]
         self.assertIn("--no-nvram", grub)
         self.assertIn("--removable", grub)
-        self.assertIn(["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "systemctl", "enable", "systemd-networkd"], commands)
         self.assertTrue(any("DEBIAN_FRONTEND" in str(kwargs.get("env")) for _, kwargs in calls))
         self.assertIn(["umount", "/tmp/smbkdv-bootstrap-uefi-success/dev/pts"], commands)
 

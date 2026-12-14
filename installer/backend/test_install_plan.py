@@ -35,6 +35,20 @@ class InstallPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(InstallPlanError, "timezone"):
             validate_config(self.config(timezone="../etc"))
 
+    def test_accepts_four_character_password(self):
+        from install_plan import validate_password
+        validate_password("abcd", "abcd")
+
+    def test_rejects_password_shorter_than_four_characters(self):
+        from install_plan import validate_password
+        with self.assertRaisesRegex(InstallPlanError, "at least 4"):
+            validate_password("abc", "abc")
+
+    def test_rejects_password_confirmation_mismatch(self):
+        from install_plan import validate_password
+        with self.assertRaisesRegex(InstallPlanError, "do not match"):
+            validate_password("abcd", "abce")
+
     def test_rejects_plaintext_password(self):
         with self.assertRaisesRegex(InstallPlanError, "crypt hash"):
             validate_config(self.config(user_password_hash="plaintext"))

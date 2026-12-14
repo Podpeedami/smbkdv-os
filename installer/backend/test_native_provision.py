@@ -62,6 +62,11 @@ createRoot(
 ).render(<Root />);
 """,
             "frontend/src/style.css": ":root{color-scheme:dark} body.dark .app{color:white}\n",
+            "frontend/src/FileManager.jsx": "const API = '/api'; function token(){return localStorage.getItem('smb_token') || '';}\n",
+            "frontend/src/StoragePage.jsx": "const API = '/api'; const token = localStorage.getItem('smb_token') || '';\n",
+            "frontend/src/DiskPage.jsx": "const API = '/api'; const a = localStorage.getItem('smb_token') || ''; const b = localStorage.getItem(\"smb_token\") || '';\n",
+            "frontend/src/StoragePage.css": "body.dark .storageCard{color:white}\n",
+            "frontend/src/DiskPage.css": "body.dark .diskCard{color:white}\n",
         }.items():
             target = source / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -89,6 +94,14 @@ createRoot(
                 (dist / "index.html").write_text('<script type="module" src="/smb-manager/assets/index-test.js"></script><link rel="stylesheet" href="/smb-manager/assets/index-test.css">')
                 self.patched_main = (self.root / "tmp/smbkdv-frontend/src/main.jsx").read_text()
                 self.patched_css = (self.root / "tmp/smbkdv-frontend/src/style.css").read_text()
+                self.patched_components = {
+                    name: (self.root / "tmp/smbkdv-frontend/src" / name).read_text()
+                    for name in ("FileManager.jsx", "StoragePage.jsx", "DiskPage.jsx")
+                }
+                self.patched_page_css = {
+                    name: (self.root / "tmp/smbkdv-frontend/src" / name).read_text()
+                    for name in ("StoragePage.css", "DiskPage.css")
+                }
             return SimpleNamespace(stdout="", stderr="", returncode=0)
 
         events = []
@@ -116,6 +129,13 @@ createRoot(
         self.assertIn("__SMBKDV_NAVIGATE__", self.patched_main)
         self.assertIn(":host{", self.patched_css)
         self.assertIn(".dark .app", self.patched_css)
+        for component in self.patched_components.values():
+            self.assertIn("/smb-manager/api", component)
+            self.assertIn("smbkdv-token", component)
+            self.assertNotIn("localStorage.getItem", component)
+        for stylesheet in self.patched_page_css.values():
+            self.assertIn(".dark", stylesheet)
+            self.assertNotIn("body.dark", stylesheet)
         self.assertTrue((self.root / "opt/smb-disk-agent/agent.py").is_file())
         manager_unit = (self.root / "etc/systemd/system/smb-manager.service").read_text()
         self.assertIn("--host 127.0.0.1 --port 8082", manager_unit)

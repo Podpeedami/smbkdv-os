@@ -12,20 +12,20 @@ Debian 13 based NAS appliance for SMB Manager KDV, designed for Proxmox and phys
 
 ## Project status
 
-**Experimental development.** The Debian 13 Live ISO boots into the SMBKDV GTK installer. The integrated installer partitions only the explicitly selected system disk, installs Debian and GRUB, then provisions the Docker Engine as an optional runtime, host disk agent, native Samba, SMB Manager, and SMBKDV OS dashboard on first boot. First-boot provisioning is retried after transient failures and is marked complete only after both web services pass their health checks.
+**Experimental development.** The Debian 13 Live ISO boots into the SMBKDV GTK installer. The integrated installer partitions only the explicitly selected system disk, installs Debian and GRUB, then installs Docker Engine, the host disk agent, native Samba, SMB Manager and the SMBKDV OS dashboard into the target system before the first reboot. A single GTK progress bar reports percentage and the current installation stage; services are enabled for their first normal system boot.
 
 The installer is destructive only after explicit exact-device-path confirmation and root-side disk identity revalidation. The ISO remains experimental until disposable Proxmox VM acceptance tests cover BIOS and UEFI, first-boot provisioning, and an unchanged second data disk. Do not use experimental builds on systems containing valuable data.
 
 ## Web dashboard
 
-The SMBKDV OS web dashboard is served on TCP port `8080`. It uses the existing SMB Manager administrator token.
+The SMBKDV OS web dashboard is served on TCP port `80` (open `http://<server-ip>/`). Sign in with the Linux administrator password entered during installation. A separate random API token is generated and stored root-only; the password itself is never used as a bearer token.
 
 Current modules:
 
 - Overview: hostname, Debian version, uptime, load, memory, network addresses, disks, filesystems, system services and optional Docker containers.
 - Storage: storage usage and disk inventory. Preparing a new, empty, non-removable disk is available only after exact `FORMAT /dev/...` confirmation; the host disk agent revalidates the device serial, size, major/minor identity, mounts, swap and system-disk protection.
 - SMB: create and remove shares, create and remove users and groups, change user passwords, add group members, and assign user/group RO or RW access. Removing a share does not delete its files.
-- Services: inspect service state and restart SMB Manager, Samba, or the dashboard.
+- Services: inspect, start, stop and restart SMB Manager, Samba, disk agent and dashboard systemd units.
 - Docker: inspect containers and explicitly start, stop or restart a listed container.
 - Network, updates and logs: read-only interface inventory, simulated APT update count, and recent journal entries.
 
@@ -45,7 +45,7 @@ Disk reformatting of existing managed filesystems, arbitrary shell access, gener
 - `installer/backend/` — disk safety checks and Debian installation executor.
 - `installer/live-build/` — Debian Live packages and graphical-session configuration.
 - `installer/build-live-iso.sh` — reproducible Live ISO build entry point.
-- `scripts/` — first-boot provisioning.
+- `scripts/` — host provisioning helpers and maintenance scripts.
 - `systemd/` — host-side service units.
 - `web/` — read-only web dashboard and tests.
 - `.github/workflows/` — CI build and test workflow.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -26,6 +27,126 @@ def _copy_tree(source: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, destination, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", "node_modules"))
+
+
+
+
+def _replace_source_once(source: str, old: str, new: str, label: str) -> str:
+    count = source.count(old)
+    if count != 1:
+        raise RuntimeError(f"SMB Manager frontend patch {label}: expected one match, found {count}")
+    return source.replace(old, new, 1)
+
+
+def _patch_smb_frontend(frontend: Path) -> None:
+    main_path = frontend / "src" / "main.jsx"
+    css_path = frontend / "src" / "style.css"
+    if not main_path.is_file() or not css_path.is_file():
+        raise RuntimeError("SMB Manager frontend source files are missing")
+
+    main = main_path.read_text(encoding="utf-8")
+    main = _replace_source_once(main, "const API = '/api';", "const API = '/smb-manager/api';", "API proxy")
+    main = main.replace("localStorage.getItem('smb_token')", "sessionStorage.getItem('smbkdv-token')")
+    main = main.replace("localStorage.setItem('smb_token'", "sessionStorage.setItem('smbkdv-token'")
+    main = main.replace("localStorage.removeItem('smb_token')", "sessionStorage.removeItem('smbkdv-token')")
+    if "localStorage.getItem('smb_token')" in main or "localStorage.setItem('smb_token'" in main or "localStorage.removeItem('smb_token')" in main:
+        raise RuntimeError("SMB Manager frontend still contains an independent token store")
+
+    main = _replace_source_once(
+        main,
+        "      await api('/info');\n\n      onLogin();",
+        "      await api('/info');\n      window.dispatchEvent(new Event('smbkdv:auth-changed'));\n      onLogin();",
+        "login synchronization",
+    )
+    main = _replace_source_once(
+        main,
+        "  useEffect(() => {\n    document.body.className = dark ? 'dark' : '';\n    localStorage.setItem('dark', dark ? '1' : '0');\n  }, [dark]);",
+        """  useEffect(() => {
+    window.__SMBKDV_REACT_ROOT__?.classList.toggle('dark', dark);
+    localStorage.setItem('dark', dark ? '1' : '0');
+  }, [dark]);
+
+  useEffect(() => {
+    const allowed = new Set(['dashboard', 'users', 'groups', 'shares', 'files', 'storages', 'disks']);
+    const navigate = (page) => setPage(allowed.has(page) ? page : 'dashboard');
+    window.__SMBKDV_NAVIGATE__ = navigate;
+    const pending = window.__SMBKDV_PENDING_PAGE__;
+    if (pending) {
+      navigate(pending);
+      window.__SMBKDV_PENDING_PAGE__ = null;
+    }
+    return () => {
+      if (window.__SMBKDV_NAVIGATE__ === navigate) delete window.__SMBKDV_NAVIGATE__;
+    };
+  }, []);""",
+        "Shadow DOM theme and navigation",
+    )
+    main = _replace_source_once(
+        main,
+        "  const [authenticated, setAuthenticated] =\n    useState(Boolean(getToken()));",
+        """  const [authenticated, setAuthenticated] =
+    useState(Boolean(getToken()));
+
+  useEffect(() => {
+    const syncAuth = () => setAuthenticated(Boolean(getToken()));
+    window.addEventListener('smbkdv:auth-changed', syncAuth);
+    return () => window.removeEventListener('smbkdv:auth-changed', syncAuth);
+  }, []);""",
+        "shared authentication state",
+    )
+    main = _replace_source_once(
+        main,
+        "  function logout() {\n    sessionStorage.removeItem('smbkdv-token');\n    setAuthenticated(false);\n  }",
+        """  function logout() {
+    sessionStorage.removeItem('smbkdv-token');
+    window.dispatchEvent(new Event('smbkdv:logout'));
+    setAuthenticated(false);
+  }""",
+        "logout synchronization",
+    )
+    main = _replace_source_once(
+        main,
+        "createRoot(\n  document.getElementById('root')\n).render(<Root />);",
+        "createRoot(window.__SMBKDV_REACT_ROOT__).render(<Root />);",
+        "React root mount",
+    )
+    main_path.write_text(main, encoding="utf-8")
+
+    css = css_path.read_text(encoding="utf-8")
+    css = _replace_source_once(css, ":root{", ":host{", "Shadow DOM root selector")
+    css = css.replace("body.dark", ".dark")
+    css += """
+
+/* SMBKDV OS unified dashboard integration: keep only SMB content in Shadow DOM. */
+.app > .sidebar{display:none!important}
+.app{min-height:0!important;width:100%;display:block!important}
+.app > main{width:100%;min-width:0;margin:0;padding:0}
+.app > main > header{display:none!important}
+.app .content{max-width:none;width:100%;padding:0 20px 20px}
+"""
+    css_path.write_text(css, encoding="utf-8")
+
+
+def _resolve_frontend_assets(dist: Path, dashboard: Path) -> None:
+    index = dist / "index.html"
+    assets = dist / "assets"
+    if not index.is_file() or not assets.is_dir():
+        raise RuntimeError("SMB Manager frontend build is missing index.html or assets/")
+    markup = index.read_text(encoding="utf-8")
+    js_matches = re.findall(r'<script[^>]+src=["\\']([^"\\']+\\.js)["\\']', markup)
+    css_matches = re.findall(r'<link[^>]+href=["\\']([^"\\']+\\.css)["\\']', markup)
+    if len(js_matches) != 1 or len(css_matches) != 1:
+        raise RuntimeError("SMB Manager build must expose exactly one JS bundle and one CSS bundle")
+    js_name = Path(js_matches[0]).name
+    css_name = Path(css_matches[0]).name
+    if not (assets / js_name).is_file() or not (assets / css_name).is_file():
+        raise RuntimeError("SMB Manager generated asset references do not exist")
+    dashboard_index = dashboard / "index.html"
+    page = dashboard_index.read_text(encoding="utf-8")
+    page = _replace_source_once(page, "__SMB_MANAGER_JS_ASSET__", js_name, "JS asset placeholder")
+    page = _replace_source_once(page, "__SMB_MANAGER_CSS_ASSET__", css_name, "CSS asset placeholder")
+    dashboard_index.write_text(page, encoding="utf-8")
+    _copy_tree(assets, dashboard / "smb-manager-ui" / "assets")
 
 
 def install_native_stack(
@@ -77,16 +198,19 @@ def install_native_stack(
 
         report(60, "Сборка веб-интерфейса SMB Manager")
         frontend = Path(temp_name) / "frontend"
+        _patch_smb_frontend(frontend)
         target_frontend = root / "tmp/smbkdv-frontend"
         _copy_tree(frontend, target_frontend)
         # Run npm in the target root while preserving a deterministic working directory.
         _run(run, ["chroot", str(root), "/bin/sh", "-c",
-                   "cd /tmp/smbkdv-frontend && npm install --no-audit --no-fund && npm run build"],
+                   "cd /tmp/smbkdv-frontend && npm install --no-audit --no-fund && npm run build -- --base=/smb-manager/"],
              env=env)
         dist = root / "tmp/smbkdv-frontend/dist"
         if not dist.is_dir():
             raise RuntimeError("SMB Manager frontend build did not create dist/")
         _copy_tree(dist, app / "frontend")
+        dashboard = root / "opt/smbkdv-dashboard"
+        _resolve_frontend_assets(dist, dashboard)
         shutil.rmtree(root / "tmp/smbkdv-frontend", ignore_errors=True)
 
         report(70, "Установка Python-зависимостей SMB Manager")

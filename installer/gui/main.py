@@ -478,6 +478,7 @@ class InstallerWindow(Gtk.Window):
             return False
 
         outcome = {"ok": False, "message": "Installer did not return a result."}
+        last_percent = {"value": 0}
 
         def complete(ok, message):
             outcome["ok"] = ok
@@ -497,7 +498,7 @@ class InstallerWindow(Gtk.Window):
                 )
                 GLib.idle_add(complete, True, result.get("message", "Installation completed."))
             except Exception as exc:
-                GLib.idle_add(append_progress, str(exc), int(progress_bar.get_fraction() * 100))
+                GLib.idle_add(append_progress, str(exc), last_percent["value"])
                 GLib.idle_add(complete, False, str(exc))
 
         threading.Thread(target=worker, daemon=True).start()

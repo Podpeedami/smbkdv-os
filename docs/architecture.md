@@ -84,7 +84,7 @@ No installer or first-boot script may invoke prepare or reformat endpoints.
 6. `smbd.service` starts Samba, then `smb-manager.service` starts the web application and API.
 7. Health checks verify the application, Samba, and disk inventory API.
 
-The dashboard service starts on TCP port 80; SMB Manager remains on port 8082 and is managed from the dashboard's Services page. The exact systemd dependencies must be validated on a clean Debian 13 installation and after reboot.
+The dashboard service starts on TCP port 80; SMB Manager remains bound to localhost port 8082 and is managed from the dashboard's Services page. The exact systemd dependencies must be validated on a clean Debian 13 installation and after reboot.
 
 ## Configuration and persistence
 

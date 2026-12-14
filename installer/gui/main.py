@@ -473,7 +473,7 @@ class InstallerWindow(Gtk.Window):
 
         def append_progress(message, percent):
             end_iter = buffer.get_end_iter()
-            buffer.insert(end_iter, f"{percent:3d}%  {message}\\n")
+            buffer.insert(end_iter, f"{percent:3d}%  {message}\n")
             progress_label.set_text(message)
             last_percent["value"] = max(0, min(100, percent))
             progress_bar.set_fraction(last_percent["value"] / 100.0)

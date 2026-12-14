@@ -52,6 +52,10 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(any(p.fullmatch("/api/files/delete") for p in module.SMB_ROUTES["DELETE"]))
         self.assertTrue(any(p.fullmatch("/api/files/list") for p in module.SMB_ROUTES["GET"]))
         self.assertTrue(any(p.fullmatch("/api/files/upload") for p in module.SMB_ROUTES["POST"]))
+        self.assertTrue(module.smb_query_allowed("GET", "/api/files/list"))
+        self.assertTrue(module.smb_query_allowed("POST", "/api/files/upload"))
+        self.assertTrue(module.smb_query_allowed("DELETE", "/api/files/delete"))
+        self.assertFalse(module.smb_query_allowed("POST", "/api/users"))
 
 
     def test_smb_asset_serving_is_confined_to_asset_directory(self):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,6 +92,16 @@ def _write(root: Path, relative: str, content: str, mode: int = 0o644) -> None:
     if path.is_symlink():
         path.unlink()
     path.write_text(content, encoding="utf-8")
+    os.chmod(path, mode)
+
+
+def _copy_file(root: Path, source: Path, relative: str, mode: int = 0o644) -> None:
+    """Copy a file without decoding it; dashboard assets may be binary."""
+    path = root / relative.lstrip("/")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
+    shutil.copyfile(source, path)
     os.chmod(path, mode)
 
 
@@ -272,10 +283,14 @@ def bootstrap_debian(
         if not dashboard_unit.is_file():
             raise BootstrapError("SMBKDV dashboard systemd unit is missing from the installer")
         for source in dashboard_dir.rglob("*"):
-            if source.is_file():
-                relative = source.relative_to(dashboard_dir)
-                _write(root, f"/opt/smbkdv-os/web/{relative}",
-                       source.read_text(encoding="utf-8"), 0o644)
+            if not source.is_file():
+                continue
+            # Python bytecode is generated during tests/builds and must not be
+            # shipped with the dashboard. Other assets are copied as raw bytes.
+            if "__pycache__" in source.parts or source.suffix in {".pyc", ".pyo"}:
+                continue
+            relative = source.relative_to(dashboard_dir)
+            _copy_file(root, source, f"/opt/smbkdv-os/web/{relative}", 0o644)
         _write(root, "/opt/smbkdv-os/smbkdv-dashboard.service",
                dashboard_unit.read_text(encoding="utf-8"), 0o644)
         verify()

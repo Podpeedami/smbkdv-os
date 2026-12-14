@@ -43,7 +43,7 @@ echo "==> Adding SMBKDV graphical installer"
 mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer/backend config/includes.chroot/opt/smbkdv-installer/provisioning/web config/includes.chroot/usr/local/lib/smbkdv-installer config/includes.chroot/etc/systemd/system/multi-user.target.wants
 cp "$ROOT_DIR/installer/live-build/package-lists/smbkdv.list.chroot" config/package-lists/
 cp -a "$ROOT_DIR/installer/gui/." config/includes.chroot/opt/smbkdv-installer/
-SMB_MANAGER_REF=934152a18099bcf9d25c129963c9c040765aad5c
+SMB_MANAGER_REF=3ef105480a2ae0e8af51115ecc5765a7b65172c9
 curl -fsSL "https://codeload.github.com/Podpeedami/smb-managerKDV/tar.gz/$SMB_MANAGER_REF" \
   -o config/includes.chroot/opt/smbkdv-installer/provisioning/smb-manager-source.tar.gz
 cp "$ROOT_DIR/systemd/smbkdv-dashboard.service" config/includes.chroot/opt/smbkdv-installer/provisioning/

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from dataclasses import dataclass, asdict
 from typing import Any
 
@@ -50,6 +51,11 @@ def _root_disks() -> set[str]:
         # Reuse the privileged guard's sysfs graph resolver so the USB backing
         # disk is never offered as an installation target.
         try:
+            # The ISO build installs privileged backend modules separately
+            # under /usr/local/lib/smbkdv-installer, not beside this GUI file.
+            backend_lib = "/usr/local/lib/smbkdv-installer"
+            if backend_lib not in sys.path:
+                sys.path.insert(0, backend_lib)
             from disk_guard import _sysfs_backing_disks
             medium = _run("findmnt", "--noheadings", "--output", "SOURCE", "/")
             if medium and medium != "overlay":

@@ -59,7 +59,7 @@ def install_native_stack(
         "acl", "ca-certificates", "curl", "gdisk", "e2fsprogs", "iproute2",
         "nodejs", "npm", "parted", "python3", "python3-venv", "samba",
         "samba-common-bin", "smbclient", "util-linux", "openssl",
-        "docker.io", "docker-compose",
+        "docker.io", "docker-compose", "libcrypt1",
     ], env=env)
 
     report(52, "Подготовка исходников SMB Manager")

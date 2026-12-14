@@ -3,7 +3,6 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from disk_guard import DiskIdentity, DiskSafetyError, _root_disk_paths, validate_target
 
@@ -141,6 +140,10 @@ class DiskGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "class" / "block"
             devices = Path(temp) / "devices" / "pci" / "block" / "sdc"
+            dev = Path(temp) / "dev"
+            (dev / "mapper").mkdir(parents=True)
+            (dev / "dm-0").touch()
+            (dev / "mapper" / "ventoy").symlink_to("../dm-0")
             (devices / "sdc1").mkdir(parents=True)
             (devices / "sdc1" / "partition").write_text("1")
             (root / "dm-0" / "slaves").mkdir(parents=True)
@@ -153,17 +156,16 @@ class DiskGuardTests(unittest.TestCase):
                     if args[-1] == "/":
                         return "overlay"
                     if args[-1] == "/run/live/medium":
-                        return "/dev/mapper/ventoy"
+                        return str(dev / "mapper" / "ventoy")
                     raise subprocess.CalledProcessError(1, args)
                 if args[0] == "lsblk" and "--inverse" in args:
                     raise subprocess.CalledProcessError(32, args, stderr="lsblk inverse failed")
                 raise AssertionError(args)
 
-            with patch("os.path.realpath", return_value="/dev/dm-0"):
-                self.assertEqual(
-                    _root_disk_paths(fake_run, sysfs_root=str(root)),
-                    {"/dev/sdc"},
-                )
+            self.assertEqual(
+                _root_disk_paths(fake_run, sysfs_root=str(root)),
+                {"/dev/sdc"},
+            )
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ docker compose version
 systemctl enable --now docker
 
 echo "==> Creating persistent directories"
-install -d -m 0755 /mnt/samba /mnt/smb-manager "$APP_DIR"/{samba,samba-lib,state} "$AGENT_DIR"
+install -d -m 0755 /mnt/samba /mnt/smb-manager "$APP_DIR"/{samba,samba-lib,state}
 
 echo "==> Creating application environment"
 if [[ ! -s "$APP_DIR/.env" ]]; then

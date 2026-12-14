@@ -112,7 +112,7 @@ def _sysfs_backing_disks(source: str, sysfs_root: str = "/sys/class/block") -> s
     return disks
 
 
-def _root_disk_paths(run: Callable[..., str]) -> set[str]:
+def _root_disk_paths(run: Callable[..., str], sysfs_root: str = "/sys/class/block") -> set[str]:
     """Return disks backing the live root and installer medium.
 
     Debian Live commonly exposes an overlay root. In that case the read-only
@@ -149,7 +149,7 @@ def _root_disk_paths(run: Callable[..., str]) -> set[str]:
                 "lsblk", "--json", "--inverse", "--paths", "--output", "PATH,TYPE", source
             ))
         except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as exc:
-            fallback = _sysfs_backing_disks(source)
+            fallback = _sysfs_backing_disks(source, sysfs_root=sysfs_root)
             if fallback:
                 result.update(fallback)
                 continue

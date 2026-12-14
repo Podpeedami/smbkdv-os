@@ -29,7 +29,7 @@ from disk_inventory import Disk, inventory
 
 BACKEND_DIR = Path(__file__).resolve().parent / "backend"
 sys.path.insert(0, str(BACKEND_DIR))
-from install_plan import InstallConfig, InstallPlanError, build_plan
+from install_plan import InstallConfig, InstallPlanError, build_plan, validate_password
 
 PREFLIGHT_SOCKET = "/run/smbkdv-installer/installer.sock"
 INSTALL_SOCKET = "/run/smbkdv-installer/install.sock"
@@ -321,7 +321,7 @@ class InstallerWindow(Gtk.Window):
         hostname = add_entry(0, "Computer name", "smbkdv")
         username = add_entry(1, "Administrator username", "admin")
         timezone = add_entry(2, "Time zone", "Europe/Berlin")
-        password = add_entry(3, "Password (12+ characters)", secret=True)
+        password = add_entry(3, "Password (4+ characters)", secret=True)
         password_confirm = add_entry(4, "Repeat password", secret=True)
 
         locale_label = Gtk.Label(label="System language")
@@ -360,12 +360,7 @@ class InstallerWindow(Gtk.Window):
         plain_password = password.get_text()
         repeated_password = password_confirm.get_text()
         try:
-            if len(plain_password) < 12:
-                raise ValueError("Password must contain at least 12 characters.")
-            if plain_password != repeated_password:
-                raise ValueError("The passwords do not match.")
-            if "\n" in plain_password or "\r" in plain_password:
-                raise ValueError("Password must not contain line breaks.")
+            validate_password(plain_password, repeated_password)
             hashed = subprocess.run(
                 ["openssl", "passwd", "-6", "-stdin"],
                 input=plain_password + "\n", text=True, encoding="utf-8", errors="replace",

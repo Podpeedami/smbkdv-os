@@ -22,34 +22,31 @@ Recommended test configuration:
 4. Review the disk identity and partition plan.
 5. Enter the administrator password, hostname, timezone, locale, and keyboard layout.
 6. On the final screen, type the exact device path shown (for example, `/dev/sda`) and choose **ERASE DISK AND INSTALL**. This erases only the selected system disk.
-7. Wait for Debian and GRUB installation to finish. Do not power off the VM during installation.
+7. Wait for the complete installation to finish. The GTK window displays a percentage, current stage and detailed log. Debian, Docker, Samba, the host disk agent, native SMB Manager and the dashboard are installed before the installer reports success. Do not power off the VM during installation.
 8. Detach the ISO and reboot into the installed system.
 
-## First boot provisioning
+## First system boot
 
-The first-boot service waits for network-online, then installs the Debian Docker Engine and Compose packages (kept as an optional runtime for other applications), the host disk agent, Samba, the native SMB Manager application, and the SMBKDV OS dashboard. SMB Manager runs as `smb-manager.service`; Samba runs as `smbd.service`. No SMB Manager container is created. The provisioning script preserves an existing `/opt/smbkdv/.env` and does not format or repartition data disks.
+All application packages, source files, Python dependencies, frontend assets and systemd units are installed into the target root filesystem during the same GTK installation. No separate first-boot provisioning script is required. The services are enabled offline and start normally when Debian boots:
 
-The service creates its success marker only after the native SMB Manager API and dashboard health endpoints are ready. If network access or package installation is temporarily unavailable, systemd retries the failed first-boot service. To inspect it:
+- `smb-manager.service` — native SMB Manager API and web application on port 8082.
+- `smbd.service` and `nmbd.service` — Samba.
+- `smb-disk-agent.service` and `smb-disk-mount-root.service` — host disk management.
+- `smbkdv-dashboard.service` — main dashboard on TCP port 80.
+- `docker.service` — optional runtime for other applications.
 
-```bash
-sudo systemctl status smbdkv-firstboot.service
-sudo journalctl -u smbdkv-firstboot.service -b --no-pager
-```
+The selected system disk is the only disk partitioned or formatted. Additional data disks are not modified.
 
-After provisioning, open:
-
-- SMB Manager: `http://<server-ip>:8082`
-- SMBKDV OS dashboard: `http://<server-ip>:8080`
-
-The generated administrator token is stored in `/opt/smbkdv/.env`; keep it secret.
+Open the dashboard at `http://<server-ip>/` and sign in using the administrator password entered in the installer. A random API bearer token is generated separately and stored in `/opt/smbkdv/.env` with root-only permissions. The password hash is retained only to verify dashboard sign-in; the password itself is not stored.
 
 ## Required acceptance checks
 
 - The VM boots from the installed disk in both SeaBIOS and OVMF/UEFI configurations.
 - The administrator can log in locally and over SSH.
-- The first-boot service completes and does not rerun after its success marker is created.
-- `smb-manager.service` and `smbd.service` are active; the native SMB Manager API is reachable on port 8082.
-- The SMBKDV OS dashboard health endpoint responds on port 8080 and the Network page lists interfaces.
+- All native application files, packages and systemd units were installed during the GTK installation; there is no first-boot provisioning stage.
+- `smb-manager.service`, `smbd.service`, `smb-disk-agent.service`, `docker.service` and `smbkdv-dashboard.service` start on the first Debian boot.
+- The native SMB Manager API is reachable on localhost port 8082.
+- The SMBKDV OS dashboard opens on port 80, accepts the installation administrator password and lists network interfaces.
 - The host disk-agent socket exists and its service is active.
 - The second attached data disk retains its original partition table, filesystem signatures, UUIDs, and contents.
 - Reboot restores the agent socket, Samba, SMB Manager, and dashboard services without manual commands.

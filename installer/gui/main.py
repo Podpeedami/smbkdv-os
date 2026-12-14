@@ -512,18 +512,38 @@ class InstallerWindow(Gtk.Window):
         result_dialog = Gtk.MessageDialog(
             transient_for=self, flags=Gtk.DialogFlags.MODAL,
             message_type=Gtk.MessageType.INFO if outcome["ok"] else Gtk.MessageType.ERROR,
-            buttons=Gtk.ButtonsType.CLOSE,
-            text="Debian installation completed" if outcome["ok"] else "Installation failed",
+            buttons=Gtk.ButtonsType.NONE,
+            text="SMBKDV OS installation completed" if outcome["ok"] else "Installation failed",
         )
-        result_dialog.format_secondary_text(
-            outcome["message"] + (
-                "\n\nRemove the ISO and reboot into the installed system."
-                if outcome["ok"] else
-                "\n\nThe installer stopped. Review the error before retrying."
+        if outcome["ok"]:
+            result_dialog.format_secondary_text(
+                outcome["message"] +
+                "\n\nОтключите ISO-образ в настройках виртуальной машины или извлеките установочную флешку."
+                "\nПосле этого нажмите «Перезагрузить», чтобы загрузиться с установленной системы."
             )
-        )
-        result_dialog.run()
+            result_dialog.add_button("Закрыть", Gtk.ResponseType.CLOSE)
+            result_dialog.add_button("Перезагрузить", Gtk.ResponseType.ACCEPT)
+            result_dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        else:
+            result_dialog.format_secondary_text(
+                outcome["message"] + "\n\nУстановка остановлена. Проверьте ошибку перед повторной попыткой."
+            )
+            result_dialog.add_button("Закрыть", Gtk.ResponseType.CLOSE)
+
+        response = result_dialog.run()
         result_dialog.destroy()
+        if outcome["ok"] and response == Gtk.ResponseType.ACCEPT:
+            try:
+                subprocess.run(["systemctl", "reboot"], check=True, timeout=10)
+            except (OSError, subprocess.SubprocessError) as exc:
+                error = Gtk.MessageDialog(
+                    transient_for=self, flags=Gtk.DialogFlags.MODAL,
+                    message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE,
+                    text="Не удалось запустить перезагрузку",
+                )
+                error.format_secondary_text(str(exc))
+                error.run()
+                error.destroy()
 
 
 

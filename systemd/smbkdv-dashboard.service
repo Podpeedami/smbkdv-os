@@ -1,7 +1,7 @@
 [Unit]
 Description=SMBKDV OS web dashboard and guarded management API
-After=network-online.target docker.service smb-disk-agent.service
-Wants=network-online.target
+After=network-online.target docker.service smb-disk-agent.service smb-manager.service
+Wants=network-online.target smb-manager.service
 
 [Service]
 Type=simple

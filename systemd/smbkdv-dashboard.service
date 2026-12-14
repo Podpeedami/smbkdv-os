@@ -24,7 +24,8 @@ PrivateDevices=no
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-CapabilityBoundingSet=
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 ReadOnlyPaths=/proc /sys /etc/os-release /etc/hostname
 SystemCallFilter=~@mount @raw-io
 

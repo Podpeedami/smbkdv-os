@@ -29,7 +29,8 @@ ProtectControlGroups=true
 ReadWritePaths=/dev /mnt /run/smbkdv-installer
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 LockPersonality=true
-MemoryDenyWriteExecute=true
+# Node.js/V8 in the target chroot needs executable memory for JIT.
+# Do not deny write/execute transitions for this installer executor.
 SystemCallArchitectures=native
 
 [Install]

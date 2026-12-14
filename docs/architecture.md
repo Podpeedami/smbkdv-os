@@ -35,7 +35,7 @@ The selected disk identity includes its canonical device path, capacity, model, 
 
 UEFI installs use GPT, an EFI System Partition, and an ext4 root partition. BIOS installs use GPT with a BIOS boot partition and an ext4 root partition. The executor must detect the actual boot mode and reject a plan that does not match it. No swap partition is created by default.
 
-The installation pipeline uses debootstrap to create Debian 13, install the kernel and initramfs, configure locale/timezone/keyboard/network/user accounts, install GRUB for the active boot mode, and enable a first-boot systemd unit. That unit installs Docker as an optional platform runtime, the host disk agent, native Samba, the SMB Manager application, and the SMBKDV dashboard after network-online. The integrated path remains experimental until disposable BIOS/UEFI VM and second-disk preservation tests pass. Secrets are generated on the target and are never embedded in the ISO or logged.
+The installation pipeline uses debootstrap to create Debian 13, install the kernel and initramfs, configure locale/timezone/keyboard/network/user accounts, install GRUB for the active boot mode, then provision the complete native application stack into the mounted target root before the installer reports success. The same progress stream reports percentage and individual stages. Docker, Samba, the host disk agent, native SMB Manager, Python dependencies, built frontend assets and the SMBKDV dashboard are installed and their systemd units enabled offline. No first-boot provisioning unit is used. The dashboard listens on port 80; SMB Manager remains a native service on localhost/LAN port 8082. The installation administrator password is verified by the dashboard against its stored crypt hash, while a separate random API token is generated for service-to-service authentication. Secrets are generated on the target and are never embedded in the ISO or logged.
 
 ## Host responsibilities
 
@@ -43,6 +43,7 @@ The installation pipeline uses debootstrap to create Debian 13, install the kern
 - Run the disk agent as a dedicated systemd service.
 - Create and maintain the managed mount root before the disk agent and SMB services start.
 - Run the SMB Manager API as a native systemd service and Samba as the host `smbd.service`.
+- Serve the main SMBKDV OS dashboard on TCP port 80 and expose authenticated SMB Manager operations through the dashboard API proxy.
 - Keep Docker Engine available as an optional runtime for other applications; SMB Manager does not depend on it.
 - Persist application state, Samba databases/configuration, and share data on host filesystems.
 
@@ -83,7 +84,7 @@ No installer or first-boot script may invoke prepare or reformat endpoints.
 6. `smbd.service` starts Samba, then `smb-manager.service` starts the web application and API.
 7. Health checks verify the application, Samba, and disk inventory API.
 
-The exact systemd dependencies must be validated on a clean Debian 13 installation and after reboot.
+The dashboard service starts on TCP port 80; SMB Manager remains on port 8082 and is managed from the dashboard's Services page. The exact systemd dependencies must be validated on a clean Debian 13 installation and after reboot.
 
 ## Configuration and persistence
 

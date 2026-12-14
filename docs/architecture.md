@@ -11,10 +11,11 @@ Hardware / Proxmox VM
 └── Debian 13 host
     ├── systemd
     │   ├── smb-disk-mount-root.service
-    │   └── smb-disk-agent.service
-    ├── Docker Engine
-    │   └── smb-manager container (unprivileged)
-    ├── Samba service/configuration
+    │   ├── smb-disk-agent.service
+    │   ├── smb-manager-prepare.service
+    │   ├── smbd.service
+    │   └── smb-manager.service (native FastAPI application)
+    ├── Docker Engine (optional platform runtime)
     ├── /mnt/samba
     └── /mnt/smb-manager
         └── <filesystem-uuid>/  managed data-disk mountpoints
@@ -34,22 +35,23 @@ The selected disk identity includes its canonical device path, capacity, model, 
 
 UEFI installs use GPT, an EFI System Partition, and an ext4 root partition. BIOS installs use GPT with a BIOS boot partition and an ext4 root partition. The executor must detect the actual boot mode and reject a plan that does not match it. No swap partition is created by default.
 
-The installation pipeline uses debootstrap to create Debian 13, install the kernel and initramfs, configure locale/timezone/keyboard/network/user accounts, install GRUB for the active boot mode, and enable a first-boot systemd unit. That unit installs Docker, the host disk agent, and SMB Manager after network-online. The integrated path remains experimental until disposable BIOS/UEFI VM and second-disk preservation tests pass. Secrets are generated on the target and are never embedded in the ISO or logged.
+The installation pipeline uses debootstrap to create Debian 13, install the kernel and initramfs, configure locale/timezone/keyboard/network/user accounts, install GRUB for the active boot mode, and enable a first-boot systemd unit. That unit installs Docker as an optional platform runtime, the host disk agent, native Samba, the SMB Manager application, and the SMBKDV dashboard after network-online. The integrated path remains experimental until disposable BIOS/UEFI VM and second-disk preservation tests pass. Secrets are generated on the target and are never embedded in the ISO or logged.
 
 ## Host responsibilities
 
 - Own the kernel, block devices, partition tables, filesystems, mounts, and /etc/fstab.
 - Run the disk agent as a dedicated systemd service.
-- Create and maintain the shared mount root before Docker starts.
-- Run Docker Engine and persist application data/configuration.
-- Provide Samba and the network services required by the appliance.
+- Create and maintain the managed mount root before the disk agent and SMB services start.
+- Run the SMB Manager API as a native systemd service and Samba as the host `smbd.service`.
+- Keep Docker Engine available as an optional runtime for other applications; SMB Manager does not depend on it.
+- Persist application state, Samba databases/configuration, and share data on host filesystems.
 
-## Container responsibilities
+## Native SMB Manager responsibilities
 
-- Provide the SMB Manager web application and API.
-- Manage users, groups, shares, permissions, and storage registry.
-- Communicate with the host disk agent only through its Unix socket API.
-- Never receive privileged mode or unrestricted host device access.
+- Serve the SMB Manager web application and API through `smb-manager.service`.
+- Manage Linux users/groups, Samba users, shares, permissions, and storage registry.
+- Communicate with the host disk agent through its Unix socket API.
+- Run with the minimum host privileges currently required by account, ACL, and Samba management operations; the API is protected by the administrator token and must remain LAN-restricted.
 
 ## Disk lifecycle
 
@@ -77,8 +79,9 @@ No installer or first-boot script may invoke prepare or reformat endpoints.
 2. The managed mount-root service establishes /mnt/smb-manager as a shared mount root.
 3. UUID-based managed disk mount units are restored.
 4. The disk agent starts and exposes its Unix socket.
-5. Docker starts the SMB Manager container.
-6. Health checks verify the application and disk inventory API.
+5. `smb-manager-prepare.service` restores managed accounts and validates Samba configuration.
+6. `smbd.service` starts Samba, then `smb-manager.service` starts the web application and API.
+7. Health checks verify the application, Samba, and disk inventory API.
 
 The exact systemd dependencies must be validated on a clean Debian 13 installation and after reboot.
 
@@ -86,7 +89,7 @@ The exact systemd dependencies must be validated on a clean Debian 13 installati
 
 - Application state, Samba configuration, Samba database, and storage registry live on persistent host directories.
 - Secrets are generated on the installed machine and are never embedded in the ISO or committed to Git.
-- The deployed application image should be pinned to a tested version or immutable digest for each OS release.
+- The native SMB Manager source revision and Python dependencies should be pinned and tested for each OS release.
 - The installer must not copy production data or credentials from the reference VM.
 
 ## Compatibility

@@ -84,7 +84,7 @@ createRoot(
             calls.append(list(argv))
             if argv[0] == "tar":
                 return subprocess.run(argv, **kwargs)
-            if argv[0] == "chroot" and "/bin/sh" in argv:
+            if argv[0] == "chroot" and len(argv) > 2 and argv[2] == "npm" and "run" in argv:
                 dist = self.root / "tmp/smbkdv-frontend/dist"
                 dist.mkdir(parents=True, exist_ok=True)
                 assets = dist / "assets"

@@ -134,6 +134,9 @@ class DebianBootstrapTests(unittest.TestCase):
             run=run, mount_root="/tmp/smbkdv-bootstrap-uefi-success",
             provisioning_dir=self.provisioning.name,
         )
+        installed_web = Path("/tmp/smbkdv-bootstrap-uefi-success/opt/smbkdv-os/web")
+        self.assertEqual((installed_web / "asset.bin").read_bytes(), b"binary-asset-\\xf0\\xa5\\x91")
+        self.assertFalse((installed_web / "__pycache__").exists())
         commands = [entry[0] for entry in calls]
         debootstrap = next(cmd for cmd in commands if cmd[0] == "debootstrap")
         debootstrap_include = next(part.split("=", 1)[1].split(",")

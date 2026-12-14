@@ -57,7 +57,7 @@ class DashboardTests(unittest.TestCase):
     def test_installer_password_login_returns_generated_admin_token(self):
         password = "test-admin-password"
         password_hash = subprocess.run(["openssl", "passwd", "-6", "-salt", "smbkdvtest"],
-            input=password + "\\n", text=True, capture_output=True, check=True).stdout.strip()
+            input=password + "\n", text=True, capture_output=True, check=True).stdout.strip()
         class Handler:
             path = "/api/login"
             headers = {"Content-Length": str(len(json.dumps({"password": password})))}
@@ -72,7 +72,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_installer_password_login_rejects_wrong_password(self):
         password_hash = subprocess.run(["openssl", "passwd", "-6", "-salt", "smbkdvtest"],
-            input="right-password\\n", text=True, capture_output=True, check=True).stdout.strip()
+            input="right-password\n", text=True, capture_output=True, check=True).stdout.strip()
         class Handler:
             path = "/api/login"
             headers = {"Content-Length": "25"}

@@ -138,7 +138,7 @@ def install_native_stack(
                "ssh.service", "systemd-networkd.service",
                "systemd-networkd-wait-online.service",
                "smb-disk-mount-root.service", "smb-disk-agent.service",
-               "smb-manager-prepare.service", "smbd.service",
+               "smb-manager-prepare.service", "smbd.service", "nmbd.service",
                "smb-manager.service", "smbkdv-dashboard.service", "docker.service"])
     report(96, "Проверка установленной конфигурации")
     # Keep the generated token private and do not print it to installer logs.

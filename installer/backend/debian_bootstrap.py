@@ -271,10 +271,6 @@ def bootstrap_debian(
                        "--no-nvram", "--removable", "--recheck"], env=noninteractive)
 
         _run(run, ["chroot", str(root), "update-grub"])
-        _run(run, ["chroot", str(root), "systemctl", "enable", "ssh"])
-        _run(run, ["chroot", str(root), "systemctl", "enable", "systemd-networkd"])
-        _run(run, ["chroot", str(root), "systemctl", "enable", "systemd-networkd-wait-online.service"])
-
         report(40, "Установка служб SMBKDV OS до первой перезагрузки")
         provisioning = Path(provisioning_dir)
         install_native_stack(

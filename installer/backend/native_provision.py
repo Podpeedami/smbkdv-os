@@ -164,6 +164,20 @@ def _patch_smb_frontend(frontend: Path) -> None:
 .app > main{width:100%;min-width:0;margin:0;padding:0}
 .app > main > header{display:none!important}
 .app .content{max-width:none;width:100%;padding:0 20px 20px}
+@media(max-width:720px){
+  .app{width:100%;max-width:100%;overflow-x:hidden}
+  .app > main{padding:0!important;min-width:0!important}
+  .app .content{padding:0 8px 16px!important;min-width:0}
+  .app button,.app input,.app select,.app textarea{min-height:42px;max-width:100%;font-size:14px}
+  .app input,.app select,.app textarea{width:100%;min-width:0}
+  .app form{display:grid!important;grid-template-columns:minmax(0,1fr)!important;align-items:stretch!important}
+  .app table{min-width:560px;font-size:12px}
+  .app th,.app td{padding:8px 6px;overflow-wrap:anywhere}
+  .app .content > *{max-width:100%}
+  .app .diskActions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  .app .diskActions button{width:100%;justify-content:center;white-space:normal}
+  .app .card,.app [class*="Card"]{min-width:0;max-width:100%}
+}
 """
     css_path.write_text(css, encoding="utf-8")
 

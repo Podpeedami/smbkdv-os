@@ -104,6 +104,8 @@ def system_status() -> dict:
     services = {
         "Docker": service_state("docker.service"),
         "SMB Manager": smb_manager_state,
+        "Samba": service_state("smbd.service"),
+        "NetBIOS": service_state("nmbd.service"),
         "Disk agent": service_state("smb-disk-agent.service"),
         "Disk mount root": service_state("smb-disk-mount-root.service"),
         "Dashboard": service_state("smbkdv-dashboard.service"),

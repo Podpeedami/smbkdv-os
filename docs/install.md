@@ -29,7 +29,7 @@ Recommended test configuration:
 
 All application packages, source files, Python dependencies, frontend assets and systemd units are installed into the target root filesystem during the same GTK installation. No separate first-boot provisioning script is required. The services are enabled offline and start normally when Debian boots:
 
-- `smb-manager.service` — native SMB Manager API and web application on port 8082.
+- `smb-manager.service` — native SMB Manager API and web application on localhost port 8082.
 - `smbd.service` and `nmbd.service` — Samba.
 - `smb-disk-agent.service` and `smb-disk-mount-root.service` — host disk management.
 - `smbkdv-dashboard.service` — main dashboard on TCP port 80.

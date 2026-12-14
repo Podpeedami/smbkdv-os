@@ -3,7 +3,7 @@ name: Build SMBKDV OS ISO
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight, feature/nas-web-dashboard-v2, fix/complete-debian13-provisioning]
+    branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight, feature/nas-web-dashboard-v2, fix/complete-debian13-provisioning, feature/native-smb-manager-systemd]
     paths:
       - "installer/**"
       - "scripts/**"
@@ -66,7 +66,7 @@ jobs:
             bash -lc '
               set -e
               apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates live-build xorriso python3
+              DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl live-build xorriso python3
               chmod +x installer/build-live-iso.sh
               installer/build-live-iso.sh
             '

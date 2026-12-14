@@ -263,6 +263,7 @@ login=async function(){
   ensureSmbManager();
  }
 };
+$("loginbtn").onclick=login;
 window.addEventListener("smbkdv:auth-changed",()=>{
  token=sessionStorage.getItem("smbkdv-token")||"";
  if(token){$("login").classList.add("hidden");ensureSmbManager();}

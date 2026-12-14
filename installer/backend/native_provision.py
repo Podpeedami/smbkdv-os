@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
-SMB_MANAGER_REF = "3ef105480a2ae0e8af51115ecc5765a7b65172c9"
+SMB_MANAGER_REF = "c987bddefe235852df768995b024d2b6eddbc4d9"
 
 
 def _run(run: Callable[..., Any], argv: list[str], *, env: dict[str, str] | None = None) -> Any:

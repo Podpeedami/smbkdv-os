@@ -40,7 +40,7 @@ lb config \
   --debian-installer false
 
 echo "==> Adding SMBKDV graphical installer"
-mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer/backend config/includes.chroot/opt/smbkdv-installer/provisioning/web config/includes.chroot/usr/local/lib/smbkdv-installer config/includes.chroot/etc/systemd/system/multi-user.target.wants
+mkdir -p config/package-lists config/includes.chroot/opt/smbkdv-installer/backend config/includes.chroot/opt/smbkdv-installer/provisioning/web config/includes.chroot/usr/local/lib/smbkdv-installer config/includes.chroot/etc/systemd/system/multi-user.target.wants config/includes.chroot/etc/systemd/system/graphical.target.wants
 cp "$ROOT_DIR/installer/live-build/package-lists/smbkdv.list.chroot" config/package-lists/
 cp -a "$ROOT_DIR/installer/gui/." config/includes.chroot/opt/smbkdv-installer/
 SMB_MANAGER_REF=c987bddefe235852df768995b024d2b6eddbc4d9
@@ -52,6 +52,10 @@ cp -a "$ROOT_DIR/installer/backend/install_plan.py" config/includes.chroot/opt/s
 cp -a "$ROOT_DIR/installer/backend/disk_guard.py" "$ROOT_DIR/installer/backend/installer_service.py" "$ROOT_DIR/installer/backend/disk_operations.py" "$ROOT_DIR/installer/backend/debian_bootstrap.py" "$ROOT_DIR/installer/backend/native_provision.py" "$ROOT_DIR/installer/backend/installer_executor.py" config/includes.chroot/usr/local/lib/smbkdv-installer/
 ln -sfn ../smbkdv-installer-preflight.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-preflight.service
 ln -sfn ../smbkdv-installer-install.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/smbkdv-installer-install.service
+# Force the Live image into a graphical boot and explicitly start LightDM.
+ln -sfn /lib/systemd/system/graphical.target config/includes.chroot/etc/systemd/system/default.target
+ln -sfn /lib/systemd/system/lightdm.service config/includes.chroot/etc/systemd/system/display-manager.service
+ln -sfn ../../lightdm.service config/includes.chroot/etc/systemd/system/graphical.target.wants/lightdm.service
 cp -a "$ROOT_DIR/installer/live-build/includes.chroot/." config/includes.chroot/
 chmod 0755 config/includes.chroot/usr/local/bin/smbkdv-installer
 

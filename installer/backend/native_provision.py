@@ -209,8 +209,7 @@ def install_native_stack(
         if not dist.is_dir():
             raise RuntimeError("SMB Manager frontend build did not create dist/")
         _copy_tree(dist, app / "frontend")
-        dashboard = root / "opt/smbkdv-dashboard"
-        _resolve_frontend_assets(dist, dashboard)
+        _copy_tree(dist, root / "tmp/smbkdv-dashboard-dist")
         shutil.rmtree(root / "tmp/smbkdv-frontend", ignore_errors=True)
 
         report(70, "Установка Python-зависимостей SMB Manager")
@@ -260,6 +259,8 @@ def install_native_stack(
 
     dashboard = root / "opt/smbkdv-dashboard"
     _copy_tree(web_source, dashboard)
+    _resolve_frontend_assets(root / "tmp/smbkdv-dashboard-dist", dashboard)
+    shutil.rmtree(root / "tmp/smbkdv-dashboard-dist", ignore_errors=True)
     shutil.copy2(dashboard_unit, root / "etc/systemd/system/smbkdv-dashboard.service")
     (dashboard / "server.py").chmod(0o755)
 

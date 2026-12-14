@@ -45,6 +45,24 @@ def _root_disks() -> set[str]:
         rows = json.loads(_run("lsblk", "--json", "--inverse", "--paths",
                                "--output", "PATH,TYPE", source)).get("blockdevices", [])
     except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+        # Debian Live on Ventoy may expose its medium as /dev/mapper/ventoy.
+        # lsblk --inverse can exit with status 32 for device-mapper nodes.
+        # Reuse the privileged guard's sysfs graph resolver so the USB backing
+        # disk is never offered as an installation target.
+        try:
+            from disk_guard import _sysfs_backing_disks
+            medium = _run("findmnt", "--noheadings", "--output", "SOURCE", "/")
+            if medium and medium != "overlay":
+                return _sysfs_backing_disks(medium)
+            for mountpoint in ("/run/live/medium", "/lib/live/mount/medium"):
+                try:
+                    medium = _run("findmnt", "--noheadings", "--output", "SOURCE", mountpoint)
+                except (OSError, subprocess.CalledProcessError):
+                    continue
+                if medium:
+                    return _sysfs_backing_disks(medium)
+        except (OSError, subprocess.CalledProcessError, RuntimeError):
+            pass
         return set()
 
     result: set[str] = set()

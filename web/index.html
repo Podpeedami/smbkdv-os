@@ -46,7 +46,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 </section>
 <div class="foot">SMBKDV OS · локальная панель управления · <span id="refresh">Автообновление каждые 10 секунд</span></div>
 </main></div>
-<div class="login" id="login"><div class="loginbox"><h2>Вход в SMBKDV OS</h2><p>Введите административный токен сервера. Используется тот же токен, что и для SMB Manager.</p><input id="token" type="password" autocomplete="current-password" placeholder="ADMIN_TOKEN"><button id="loginbtn">Войти</button><div class="error" id="error"></div></div></div>
+<div class="login" id="login"><div class="loginbox"><h2>Вход в SMBKDV OS</h2><p>Введите пароль администратора, заданный при установке SMBKDV OS.</p><input id="token" type="password" autocomplete="current-password" placeholder="Пароль пользователя"><button id="loginbtn">Войти</button><div class="error" id="error"></div></div></div>
 <script>
 const $=id=>document.getElementById(id);let token=sessionStorage.getItem("smbkdv-token")||"";
 function fmtBytes(n){if(!n)return"0 Б";const u=["Б","КБ","МБ","ГБ","ТБ"];let i=0;while(n>=1000&&i<u.length-1){n/=1000;i++}return n.toFixed(1)+" "+u[i]}
@@ -71,7 +71,20 @@ function render(d){
  $("updated").textContent="Обновлено: "+new Date(d.sampled_at*1000).toLocaleTimeString();
 }
 async function refresh(){if(!token)return;try{const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(r.status===401){sessionStorage.removeItem("smbkdv-token");token="";$("login").classList.remove("hidden");$("error").textContent="Токен не принят";return}if(!r.ok)throw Error("HTTP "+r.status);render(await r.json());$("login").classList.add("hidden")}catch(e){$("updated").textContent="Нет связи с сервером";$("error").textContent=e.message}}
-$("loginbtn").onclick=()=>{token=$("token").value.trim();sessionStorage.setItem("smbkdv-token",token);$("error").textContent="";refresh()};$("token").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginbtn").click()});
+async function login(){
+ const password=$("token").value;
+ $("error").textContent="";
+ try{
+  const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});
+  const data=await r.json();
+  if(!r.ok)throw Error(data.error||"Неверный пароль");
+  token=data.token;
+  sessionStorage.setItem("smbkdv-token",token);
+  $("token").value="";
+  await refresh();
+ }catch(e){$("error").textContent=e.message}
+}
+$("loginbtn").onclick=login;$("token").addEventListener("keydown",e=>{if(e.key==="Enter")login()});
 function esc(v){return String(v??"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 async function loadDetails(){
   if(!token){$("details").textContent="Сначала выполните вход.";return}
@@ -154,7 +167,13 @@ async function loadView(view){
    if(!r.ok)throw Error("Не удалось загрузить системные данные: HTTP "+r.status);
    const d=await r.json();
    if(view==="network")$("viewBody").innerHTML=table(["Интерфейс","Состояние","MAC","IP"],(d.network_interfaces||[]).map(n=>[esc(n.name),esc(n.state),esc(n.mac),(n.addresses||[]).map(esc).join(", ")]));
-   if(view==="services")$("viewBody").innerHTML=table(["Служба","Состояние","Управление"],Object.entries(d.systemd_units||{}).map(([k,v])=>[esc(k),state(v),["smb-manager.service","smbd.service","nmbd.service"].includes(k)?actionButton("Перезапустить","service:restart:"+k):"Только просмотр"]));
+   if(view==="services")$("viewBody").innerHTML=table(["Служба","Состояние","Управление"],Object.entries(d.systemd_units||{}).map(([k,v])=>{
+    const managed=["smb-manager.service","smbd.service","nmbd.service","smb-disk-agent.service","smbkdv-dashboard.service"].includes(k);
+    const controls=managed
+      ? actionButton("Запустить","service:start:"+k)+" "+actionButton("Остановить","service:stop:"+k)+" "+actionButton("Перезапустить","service:restart:"+k)
+      : "Только просмотр";
+    return [esc(k),state(v),controls];
+   }));
    if(view==="docker"){const s=await refreshStatus();$("viewBody").innerHTML=table(["Контейнер","Образ","Состояние","Порты","Управление"],(s.containers||[]).map(x=>[esc(x.name),esc(x.image),esc(x.status),esc(x.ports),actionButton("Запустить","container:start:"+x.name)+" "+actionButton("Остановить","container:stop:"+x.name)+" "+actionButton("Перезапустить","container:restart:"+x.name)]));}
    if(view==="updates")$("viewBody").innerHTML='<h3>Доступные обновления: '+esc(d.available_updates)+'</h3><p class="hint">Список рассчитан через безопасный apt-get -s upgrade. Установка пакетов будет добавлена отдельно с предварительным просмотром и подтверждением.</p>';
    if(view==="logs")$("viewBody").innerHTML='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto;background:#0b1524;padding:12px;border-radius:8px;font-size:11px">'+(d.recent_logs||[]).map(esc).join("\n")+'</pre>';

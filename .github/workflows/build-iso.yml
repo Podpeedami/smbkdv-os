@@ -3,41 +3,63 @@ name: Build SMBKDV OS ISO
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, feature/live-gtk-installer-boot]
+    branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight, feature/nas-web-dashboard-v2, fix/complete-debian13-provisioning, feature/native-smb-manager-systemd]
     paths:
       - "installer/**"
+      - "vendor/**"
       - "scripts/**"
       - "systemd/**"
+      - "web/**"
       - ".github/workflows/build-iso.yml"
   push:
     branches: [main]
     paths:
       - "installer/**"
+      - "vendor/**"
       - "scripts/**"
       - "systemd/**"
+      - "web/**"
       - ".github/workflows/build-iso.yml"
 
 permissions:
   contents: read
+
+concurrency:
+  group: smbdkv-iso-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate installer scripts and systemd units
+        run: |
+          bash -n installer/build-live-iso.sh
+          sh -n installer/live-build/includes.chroot/usr/local/bin/smbkdv-installer
+          sh -n installer/live-build/includes.chroot/etc/xdg/openbox/autostart
+      - name: Compile installer Python modules
+        run: |
+          python3 -m py_compile installer/gui/*.py installer/backend/*.py web/*.py
+      - name: Validate vendored native SMB Manager source
+        run: |
+          test -f vendor/smb-manager/backend/app/main.py
+          test -f vendor/smb-manager/disk-agent/agent.py
+          python3 -m py_compile vendor/smb-manager/backend/app/main.py vendor/smb-manager/disk-agent/agent.py
+          bash -n vendor/smb-manager/backend/entrypoint.sh
       - name: Test GTK installer disk inventory
         run: |
           python3 -m unittest discover -s installer/gui -p 'test_*.py'
       - name: Test installer backend disk guard
         run: |
-          if [ -d installer/backend ]; then
-            python3 -m unittest discover -s installer/backend -p 'test_*.py'
-          fi
+          python3 -m unittest discover -s installer/backend -p 'test_*.py'
+      - name: Test SMBKDV OS dashboard
+        run: |
+          python3 -m unittest discover -s web -p 'test_*.py'
       - name: Build Debian 13 live ISO
         run: |
           set -Eeuo pipefail
           docker rm -f smbdkv-live-build >/dev/null 2>&1 || true
-          mkdir -p "$GITHUB_WORKSPACE/dist"
           docker run --name smbdkv-live-build --privileged \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
@@ -45,19 +67,21 @@ jobs:
             bash -lc '
               set -e
               apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates live-build xorriso python3
+              DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl live-build xorriso python3 nodejs npm
               chmod +x installer/build-live-iso.sh
-              installer/build-live-iso.sh
+              BUILD_DIR=/workspace/.live-build-ci OUT_DIR=/workspace/dist-ci installer/build-live-iso.sh
             '
-          docker cp smbdkv-live-build:/workspace/dist/smbkdv-os-debian13-amd64.iso "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
           docker rm smbdkv-live-build
-          test -s "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
-          sha256sum "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
-          ls -lh "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
+          test -s "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"
+          sha256sum "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso" > "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
+          cat "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
+          ls -lh "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:
           name: smbdkv-os-debian13-amd64
-          path: dist/smbkdv-os-debian13-amd64.iso
+          path: |
+            dist-ci/smbkdv-os-debian13-amd64.iso
+            dist-ci/smbkdv-os-debian13-amd64.iso.sha256
           if-no-files-found: error
           retention-days: 14

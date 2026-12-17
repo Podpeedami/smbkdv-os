@@ -35,7 +35,13 @@ python3 disk_inventory.py
 - **No partitioning, formatting, bootloader installation, or filesystem writes
   are implemented or invoked yet.**
 
-The next milestone will run this UI from a dedicated Debian live installer
-environment and connect the selected disk to a separately tested installation
-backend. The backend must independently revalidate the device identity and
+The Debian Live image now starts a separate root-owned preflight service. The
+GUI sends only the selected disk identity over a local Unix socket; the service
+checks peer credentials, re-reads `lsblk` inventory, protects the running/live
+medium, and rejects changed or unsafe devices. Its only supported operation is
+read-only `preflight`.
+
+This is not yet an installer executor. No partitioning, formatting, mounting,
+Debian installation, or block-device writes are implemented. The destructive
+backend must repeat identity validation immediately before each operation and
 must never trust a device path passed by the UI alone.

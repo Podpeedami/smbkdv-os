@@ -2,7 +2,6 @@
 Description=SMB Manager host disk management agent
 After=local-fs.target systemd-udev-settle.service smb-disk-mount-root.service
 Requires=smb-disk-mount-root.service
-Before=docker.service
 
 [Service]
 Type=simple

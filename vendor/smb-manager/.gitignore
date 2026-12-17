@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+node_modules/
+dist/
+.vscode/
+
+data/
+samba/
+samba-lib/
+state/

@@ -1,0 +1,24 @@
+name: Disk agent tests
+
+on:
+  push:
+    paths:
+      - "disk-agent/**"
+      - ".github/workflows/disk-agent-tests.yml"
+  pull_request:
+    paths:
+      - "disk-agent/**"
+      - ".github/workflows/disk-agent-tests.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run disk-agent regression tests
+        run: python -m unittest discover -s disk-agent -p "test_*.py" -v
+      - name: Compile disk-agent Python files
+        run: python -m py_compile disk-agent/agent.py disk-agent/test_agent.py

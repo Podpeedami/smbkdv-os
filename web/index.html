@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMBKDV OS</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--panel2:#172438;--line:#26364d;--text:#e7edf5;--muted:#91a1b7;--accent:#59b7a4;--good:#43c58a;--warn:#e5b65c;--bad:#ed7777}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+.layout{min-height:100vh;display:grid;grid-template-columns:240px 1fr}.side{background:#0e1929;border-right:1px solid var(--line);padding:24px 16px}.brand{font-size:20px;font-weight:750;letter-spacing:.3px;padding:0 12px 24px}.brand span{color:var(--accent)}.nav{display:grid;gap:6px}.nav button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;cursor:pointer}.nav button:hover,.nav .active{background:#1b3042;color:var(--text)}.nav small{display:block;color:#70839c;margin:18px 12px 4px;text-transform:uppercase;letter-spacing:1px;font-size:10px}
+main{padding:30px;max-width:1500px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:26px}.eyebrow{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1.3px}.title{font-size:28px;font-weight:700;margin:3px 0}.sub{color:var(--muted)}.pill{border:1px solid var(--line);border-radius:20px;padding:7px 12px;color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;min-width:0}.card h3{margin:0 0 14px;font-size:14px;color:var(--muted);font-weight:550}.metric{font-size:25px;font-weight:700}.hint{font-size:12px;color:var(--muted);margin-top:5px}.section{margin-top:18px}.sectionhead{font-size:17px;font-weight:650;margin:0 0 12px}.wide{grid-column:span 2}.statuslist{display:grid;gap:0}.statusrow{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.statusrow:last-child{border:0}.state{font-size:12px;border-radius:20px;padding:3px 9px;background:#253349;color:var(--muted)}.state.active{background:#153b32;color:#77ddb1}.state.failed,.state.inactive{background:#40252b;color:#f19a9a}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:550}td{overflow-wrap:anywhere}.empty{color:var(--muted);padding:14px 0}.bar{height:7px;background:#26364d;border-radius:10px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;background:var(--accent);width:0}.login{position:fixed;inset:0;background:#07101deF;display:grid;place-items:center;padding:20px}.loginbox{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:26px}.loginbox h2{margin:0 0 6px}.loginbox p{color:var(--muted);margin:0 0 18px}.loginbox input{width:100%;background:#0b1524;border:1px solid var(--line);border-radius:8px;padding:12px;color:var(--text);font:inherit}.loginbox button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:8px;background:var(--accent);color:#061410;font-weight:700;font:inherit;cursor:pointer}.error{color:#f19a9a;font-size:12px;margin-top:10px}.hidden{display:none}.foot{color:var(--muted);font-size:11px;margin-top:22px}
+@media(max-width:1000px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:190px 1fr}}@media(max-width:680px){.layout{display:block}.side{padding:12px 16px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:4px 8px 10px}.nav{display:flex;overflow:auto}.nav div{white-space:nowrap}.nav small{display:none}main{padding:20px 14px}.grid{grid-template-columns:1fr}.wide{grid-column:span 1}.top{align-items:flex-start;flex-direction:column}.title{font-size:24px}}
+
+/* Mobile layout: thumb-friendly navigation and readable management tables. */
+@media(max-width:680px){
+ html,body{width:100%;overflow-x:hidden}
+ .layout{display:flex;flex-direction:column;min-height:100vh}
+ .side{position:sticky;top:0;z-index:20;padding:8px 10px 10px;background:#0e1929;border-bottom:1px solid var(--line)}
+ .brand{font-size:18px;padding:2px 8px 8px}
+ .nav{display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;padding:0 0 4px;scrollbar-width:thin}
+ .nav button{flex:0 0 auto;width:auto;min-height:42px;padding:9px 12px;font-size:13px}
+ .nav small{display:none}
+ main{width:100%;max-width:100%;padding:16px 10px 24px;min-width:0}
+ .top{gap:8px;margin-bottom:16px;flex-direction:row;align-items:center;flex-wrap:wrap}
+ .title{font-size:22px;overflow-wrap:anywhere}
+ .pill{font-size:11px;padding:5px 9px}
+ .grid{grid-template-columns:minmax(0,1fr);gap:10px}
+ .wide,.card[style*="grid-column"]{grid-column:span 1!important}
+ .card{padding:13px;border-radius:11px;min-width:0}
+ .metric{font-size:22px}
+ #adminview>.card{padding:12px 9px}
+ #viewBody{min-width:0;overflow-wrap:anywhere}
+ table{min-width:620px;font-size:12px}
+ th,td{padding:9px 7px}
+ #viewBody button,#detailsbtn{min-height:40px}
+ #smb-manager-host{max-width:100%;overflow-x:hidden}
+ .foot{font-size:10px;padding:0 4px}
+}
+@media(min-width:681px) and (max-width:1000px){
+ main{padding:22px 18px}
+ .layout{grid-template-columns:190px minmax(0,1fr)}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside class="side"><div class="brand">SMB<span>KDV</span> OS</div><nav class="nav">
+<button class="active" data-view="overview">◈ Обзор</button><small>SMB Manager</small><button data-view="smb-dashboard">◈ Управление SMB</button><button data-view="smb-storages">▤ Хранилища</button><button data-view="smb-disks">▧ Физические диски</button><button data-view="smb-shares">▣ SMB-папки</button><button data-view="smb-users">♙ Пользователи</button><button data-view="smb-groups">♟ Группы</button><button data-view="smb-files">▤ Файловый менеджер</button><small>Система</small><button data-view="services">⚙ Службы</button><button data-view="network">⌁ Сеть</button><button data-view="updates">↻ Обновления</button><button data-view="logs">≡ Журналы</button>
+</nav></aside>
+<main>
+<header class="top"><div><div class="eyebrow">Панель управления сервером</div><div class="title" id="hostname">SMBKDV OS</div><div class="sub" id="os">Подключение к серверу…</div></div><div class="pill" id="updated">Ожидание данных</div></header>
+<div id="overviewContent"><section class="grid">
+<div class="card"><h3>Время работы</h3><div class="metric" id="uptime">—</div><div class="hint">С момента последней загрузки</div></div>
+<div class="card"><h3>Оперативная память</h3><div class="metric" id="memory">—</div><div class="bar"><i id="memorybar"></i></div><div class="hint" id="memoryhint">—</div></div>
+<div class="card"><h3>Средняя нагрузка</h3><div class="metric" id="load">—</div><div class="hint">За 1 / 5 / 15 минут</div></div>
+<div class="card"><h3>Сетевые адреса</h3><div class="metric" id="ip">—</div><div class="hint" id="interfaces">—</div></div>
+<div class="card wide"><h3>Состояние служб</h3><div class="statuslist" id="services"><div class="empty">Загрузка…</div></div></div>
+
+<div class="card" style="grid-column:span 4"><h3>Накопители и файловые системы</h3><div id="disks" class="empty">Загрузка…</div></div>
+</section>
+
+<section class="section card" id="management">
+  <h2 class="sectionhead">Расширенная информация о системе</h2>
+  <p class="hint">Файловые системы, сетевые интерфейсы, дополнительные службы, доступные обновления и последние записи журнала.</p>
+  <button id="detailsbtn" style="margin:12px 0;padding:9px 14px;border:0;border-radius:8px;background:var(--accent);color:#061410;font-weight:650;cursor:pointer">Загрузить данные</button>
+  <div id="details" class="empty">Данные загружаются только по запросу.</div>
+</section>
+</div>
+<div id="smb-manager-host" class="hidden" style="width:100%;min-width:0"></div>
+<section id="adminview" class="hidden">
+  <div class="card">
+    <div class="sectionhead" id="viewTitle">Управление</div>
+    <div id="viewBody" class="empty">Выберите раздел.</div>
+  </div>
+</section>
+<div class="foot">SMBKDV OS · локальная панель управления · <span id="refresh">Автообновление каждые 10 секунд</span></div>
+</main></div>
+<div class="login" id="login"><div class="loginbox"><h2>Вход в SMBKDV OS</h2><p>Введите пароль администратора, заданный при установке SMBKDV OS.</p><input id="token" type="password" autocomplete="current-password" placeholder="Пароль пользователя"><button id="loginbtn">Войти</button><div class="error" id="error"></div></div></div>
+<script>
+const $=id=>document.getElementById(id);let token=sessionStorage.getItem("smbkdv-token")||"";
+function fmtBytes(n){if(!n)return"0 Б";const u=["Б","КБ","МБ","ГБ","ТБ"];let i=0;while(n>=1000&&i<u.length-1){n/=1000;i++}return n.toFixed(1)+" "+u[i]}
+function duration(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+" д ":"")+h+" ч "+m+" мин"}
+function state(s){return'<span class="state '+String(s).replace(/[^a-z-]/g,"")+'">'+s+"</span>"}
+function renderDisks(nodes){let rows=[];function walk(list){for(const d of list||[]){if(d.type==="disk"||d.type==="part"){let m=d.mountpoints||[];rows.push([d.path||d.name,fmtBytes(Number(d.size)||0),d.fstype||"—",d.label||"—",m.filter(Boolean).join(", ")||"—",d.model||""]);}walk(d.children)}}walk(nodes);if(!rows.length){$("disks").textContent="Нет данных о накопителях";return} $("disks").innerHTML="<table><thead><tr><th>Устройство</th><th>Размер</th><th>ФС</th><th>Метка</th><th>Точка монтирования</th><th>Модель</th></tr></thead><tbody>"+rows.map(r=>"<tr>"+r.map(v=>"<td>"+String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</td>").join("")+"</tr>").join("")+"</tbody></table>"}
+function render(d){
+ $("hostname").textContent=d.hostname;
+ $("os").textContent=d.os;
+ $("uptime").textContent=duration(d.uptime_seconds);
+ $("load").textContent=(d.load||[]).join(" / ")||"—";
+ $("memory").textContent=fmtBytes(d.memory.used_bytes);
+ $("memoryhint").textContent=fmtBytes(d.memory.total_bytes)+" всего · "+fmtBytes(d.memory.available_bytes)+" доступно";
+ $("memorybar").style.width=(d.memory.total_bytes?Math.min(100,d.memory.used_bytes/d.memory.total_bytes*100):0)+"%";
+ $("ip").textContent=(d.addresses||[]).map(x=>x.address).join(", ")||"Нет адреса";
+ $("interfaces").textContent=(d.addresses||[]).map(x=>x.interface).join(", ");
+ $("services").innerHTML=Object.entries(d.services||{}).map(([k,v])=>'<div class="statusrow"><span>'+esc(k)+'</span>'+state(v)+'</div>').join("");
+ const containers=d.containers||[];
+ const containerRows=containers.map(item=>"<tr>"+[item.name,item.image,item.status,item.ports].map(value=>"<td>"+esc(value||"—")+"</td>").join("")+"</tr>");
+ renderDisks(d.disks);
+ $("updated").textContent="Обновлено: "+new Date(d.sampled_at*1000).toLocaleTimeString();
+}
+async function refresh(){if(!token)return;try{const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(r.status===401){sessionStorage.removeItem("smbkdv-token");token="";$("login").classList.remove("hidden");$("error").textContent="Токен не принят";return}if(!r.ok)throw Error("HTTP "+r.status);render(await r.json());$("login").classList.add("hidden")}catch(e){$("updated").textContent="Нет связи с сервером";$("error").textContent=e.message}}
+async function login(){
+ const password=$("token").value;
+ $("error").textContent="";
+ try{
+  const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});
+  const data=await r.json();
+  if(!r.ok)throw Error(data.error||"Неверный пароль");
+  token=data.token;
+  sessionStorage.setItem("smbkdv-token",token);
+  $("token").value="";
+  await refresh();
+ }catch(e){$("error").textContent=e.message}
+}
+$("loginbtn").onclick=login;$("token").addEventListener("keydown",e=>{if(e.key==="Enter")login()});
+function esc(v){return String(v??"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+async function loadDetails(){
+  if(!token){$("details").textContent="Сначала выполните вход.";return}
+  $("details").textContent="Загрузка…";
+  try{
+    const r=await fetch("/api/details",{headers:{"X-Admin-Token":token},cache:"no-store"});
+    if(!r.ok)throw Error("HTTP "+r.status);
+    const d=await r.json();
+    const fs=d.filesystems||[], ni=d.network_interfaces||[], units=d.systemd_units||{}, logs=d.recent_logs||[];
+    const table=(headers,rows)=>rows.length?'<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<div class="empty">Нет данных</div>';
+    $("details").innerHTML=
+      '<h3>Файловые системы</h3>'+table(["Устройство","Точка монтирования","Всего","Занято","Свободно"],fs.map(x=>[x.device,x.mountpoint,fmtBytes(x.total_bytes),fmtBytes(x.used_bytes),fmtBytes(x.free_bytes)]))+
+      '<h3 class="section">Сетевые интерфейсы</h3>'+table(["Интерфейс","Состояние","MAC","Адреса"],ni.map(x=>[x.name,x.state,x.mac,(x.addresses||[]).join(", ")]))+
+      '<h3 class="section">Системные службы</h3>'+table(["Служба","Состояние"],Object.entries(units))+
+      '<h3 class="section">Обновления</h3><p>'+esc(d.available_updates)+' пакетов доступны для обновления. Установка обновлений пока не выполняется из панели.</p>'+
+      '<h3 class="section">Последние записи журнала</h3><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;background:#0b1524;padding:12px;border-radius:8px;font-size:11px">'+logs.map(esc).join("\n")+'</pre>';
+  }catch(e){$("details").textContent="Не удалось загрузить данные: "+e.message}
+}
+$("detailsbtn").onclick=loadDetails;
+
+const navButtons=[...document.querySelectorAll("[data-view]")];
+let currentView="overview";
+const api=async(path,method="GET",data=null)=>{
+  if(!token)throw Error("Требуется вход");
+  const opts={method,headers:{"X-Admin-Token":token}};
+  if(data!==null){opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(data)}
+  const r=await fetch("/api/smb"+path,opts);
+  const raw=await r.text();let result={};try{result=raw?JSON.parse(raw):{}}catch{result={detail:raw}}
+  if(!r.ok)throw Error(result.detail||result.error||("HTTP "+r.status));
+  return result;
+};
+function table(headers,rows){return rows.length?'<div style="overflow:auto"><table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>':'<div class="empty">Пока нет записей.</div>'}
+function actionButton(label,action,style=""){return '<button data-action="'+esc(action)+'" style="padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);cursor:pointer;'+style+'">'+esc(label)+'</button>'}
+function input(name,label,type="text",placeholder=""){return '<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">'+esc(label)+'<input name="'+esc(name)+'" type="'+type+'" placeholder="'+esc(placeholder)+'" required style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text);font:inherit"></label>'}
+function formBox(id,fields,submit){return '<form id="'+id+'" style="display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:12px 0">'+fields.join("")+'<button style="padding:9px 14px;border:0;border-radius:7px;background:var(--accent);color:#061410;font-weight:650;cursor:pointer">'+esc(submit)+'</button></form>'}
+async function loadView(view){
+ currentView=view;
+ $("overviewContent").classList.toggle("hidden",view!=="overview");
+ $("adminview").classList.toggle("hidden",view==="overview");
+ navButtons.forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+ const titles={storage:"Диски и хранилища",shares:"Общие папки SMB",users:"Пользователи SMB",groups:"Группы SMB",services:"Системные службы",network:"Сеть",updates:"Обновления Debian",logs:"Системный журнал"};
+ $("viewTitle").textContent=titles[view]||"Управление";
+ $("viewBody").innerHTML='<div class="empty">Загрузка…</div>';
+ try{
+  if(view==="shares"){
+   const [shares,storages,users,groups]=await Promise.all([api("/api/shares"),api("/api/storages"),api("/api/users"),api("/api/groups")]);
+   const names=Object.keys(shares||{});
+   const rows=names.map(n=>{const s=shares[n];return [esc(n),esc(s.path),esc(s.storage||"primary"),esc(s.comment||""),esc(s.guest?"Гостевой":"По пользователям"),actionButton("Удалить","del-share:"+n)]});
+   const storageOpts=(storages||[]).map(s=>'<option value="'+esc(s.id||s.storage_id||s.name)+'">'+esc(s.name||s.id||s.storage_id)+'</option>').join("");
+   const userOpts=(users||[]).map(u=>'<option value="'+esc(typeof u==="string"?u:u.username)+'">'+esc(typeof u==="string"?u:u.username)+'</option>').join("");
+   const groupOpts=(groups||[]).map(g=>'<option value="'+esc(g.name||g)+'">'+esc(g.name||g)+'</option>').join("");
+   $("viewBody").innerHTML='<h3>Создать общую папку</h3>'+formBox("shareCreate",[input("name","Имя ресурса"),'<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Хранилище<select name="storage" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+storageOpts+'</select></label>',input("path","Путь внутри хранилища","text","пусто — папка с именем ресурса"),input("comment","Описание")],"Создать SMB-ресурс")+
+   table(["Имя","Путь","Хранилище","Описание","Доступ","Действие"],rows)+
+   '<h3 class="section">Выдать доступ пользователю</h3>'+formBox("shareAccess",['<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Ресурс<select name="share" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+names.map(n=>'<option>'+esc(n)+'</option>').join("")+'</select></label>','<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Пользователь<select name="username" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+userOpts+'</select></label>','<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Права<select name="access" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)"><option>RO</option><option>RW</option></select></label>'],"Сохранить доступ")+
+   '<h3 class="section">Выдать доступ группе</h3>'+formBox("shareGroupAccess",['<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Ресурс<select name="share" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+names.map(n=>'<option>'+esc(n)+'</option>').join("")+'</select></label>','<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Группа<select name="group" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+groupOpts+'</select></label>','<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Права<select name="access" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)"><option>RO</option><option>RW</option></select></label>'],"Сохранить доступ")+
+   '<p class="hint">Права RO — чтение, RW — чтение и запись. Удаление ресурса удаляет только его запись Samba, файлы остаются на диске.</p>';
+   $("shareCreate").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/shares","POST",d);await loadView("shares")}catch(x){alert(x.message)}};
+   $("shareAccess").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/shares/"+encodeURIComponent(d.share)+"/access","PUT",{username:d.username,access:d.access});alert("Доступ обновлён");await loadView("shares")}catch(x){alert(x.message)}};
+   $("shareGroupAccess").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/shares/"+encodeURIComponent(d.share)+"/groups","PUT",{group:d.group,access:d.access});alert("Доступ группы обновлён");await loadView("shares")}catch(x){alert(x.message)}};
+  }else if(view==="users"){
+   const users=await api("/api/users");
+   $("viewBody").innerHTML='<h3>Создать пользователя Samba</h3>'+formBox("userCreate",[input("username","Имя пользователя"),input("password","Пароль","password")],"Создать пользователя")+table(["Пользователь","Действия"],(users||[]).map(u=>{const n=typeof u==="string"?u:u.username;return[esc(n),actionButton("Сменить пароль","pw-user:"+n)+" "+actionButton("Удалить","del-user:"+n)]}));
+   $("userCreate").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/users","POST",d);await loadView("users")}catch(x){alert(x.message)}};
+  }else if(view==="groups"){
+   const [groups,users]=await Promise.all([api("/api/groups"),api("/api/users")]);
+   $("viewBody").innerHTML='<h3>Создать группу</h3>'+formBox("groupCreate",[input("name","Имя группы")],"Создать группу")+table(["Группа","Участники","Действия"],(groups||[]).map(g=>[esc(g.name||g),esc((g.members||[]).join(", ")),actionButton("Добавить участника","add-member:"+g.name)+" "+actionButton("Удалить группу","del-group:"+g.name)]))+
+   '<h3 class="section">Добавить пользователя в группу</h3>'+formBox("memberAdd",['<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Группа<select name="group" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+groups.map(g=>'<option>'+esc(g.name||g)+'</option>').join("")+'</select></label>','<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">Пользователь<select name="username" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text)">'+users.map(u=>'<option>'+esc(typeof u==="string"?u:u.username)+'</option>').join("")+'</select></label>'],"Добавить");
+   $("groupCreate").onsubmit=async e=>{e.preventDefault();try{await api("/api/groups","POST",Object.fromEntries(new FormData(e.target)));await loadView("groups")}catch(x){alert(x.message)}};
+   $("memberAdd").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/groups/"+encodeURIComponent(d.group)+"/members","POST",{username:d.username});await loadView("groups")}catch(x){alert(x.message)}};
+  }else if(view==="storage"){
+   const [storages,disks,stats]=await Promise.all([api("/api/storages"),api("/api/disks"),api("/api/storages/stats")]);
+   const flat=[];const walk=a=>{for(const d of a||[]){flat.push(d);walk(d.children)}};walk(disks.devices||[]);
+   const diskRows=flat.map(d=>{const canPrepare=d.type==="disk"&&!(d.children||[]).length&&!d.ro&&!d.rm&&d.serial&&!(d.mountpoints||[]).some(Boolean);const action=canPrepare?'<button data-format-device="'+esc(d.path)+'" data-serial="'+esc(d.serial)+'" data-size="'+esc(d.size)+'" data-majmin="'+esc(d["maj:min"])+'" style="padding:7px 10px;border:1px solid var(--warn);border-radius:7px;background:#302a1d;color:#f3d28a;cursor:pointer">Подготовить ext4</button>':"Только просмотр";return[esc(d.path||d.name),esc(d.model),fmtBytes(d.size||0),esc(d.fstype||d.type||"Обнаружен"),action]});
+   $("viewBody").innerHTML='<h3>Подключённые хранилища</h3>'+table(["Имя","Путь","UUID","Файловая система"],(storages||[]).map(s=>[esc(s.name||s.id),esc(s.path||s.mountpoint),esc(s.uuid||""),esc(s.filesystem||"")]))+
+   '<h3 class="section">Накопители</h3>'+table(["Устройство","Модель","Размер","Тип / ФС","Действие"],diskRows)+
+   '<h3 class="section">Использование места</h3><pre style="white-space:pre-wrap">'+esc(JSON.stringify(stats,null,2))+'</pre>'+
+   '<p class="hint">Подготовка доступна только для пустого, несъёмного физического диска без разделов и точек монтирования. Перед операцией система повторно проверит серийный номер, размер, системный диск, swap и активные подключения. Все данные на выбранном диске будут уничтожены.</p>';
+  }else if(["services","network","updates","logs"].includes(view)){
+   const r=await fetch("/api/details",{headers:{"X-Admin-Token":token},cache:"no-store"});
+   if(!r.ok)throw Error("Не удалось загрузить системные данные: HTTP "+r.status);
+   const d=await r.json();
+   if(view==="network"){
+    const interfaces=d.network_interfaces||[];
+    const physical=interfaces.filter(n=>n.physical_ethernet===true);
+    const options=(physical.length>1?'<option value="">Выбери интерфейс…</option>':"")+
+     physical.map(n=>'<option value="'+esc(n.name)+'">'+esc(n.name)+' — '+esc(n.mac||"MAC неизвестен")+'</option>').join("");
+    $("viewBody").innerHTML=
+     '<h3>Состояние сетевой службы</h3><p class="hint">systemd-networkd: <strong>'+esc(d.networkd||"unknown")+'</strong></p>'+
+     '<h3 class="section">Сетевые интерфейсы</h3>'+
+     table(["Интерфейс","Состояние","MAC","IP / префикс","Шлюз","DNS"],interfaces.map(n=>[
+      esc(n.name),esc(n.state),esc(n.mac),
+      (n.addresses||[]).map(esc).join("<br>")||"—",
+      (n.gateways||[]).map(esc).join("<br>")||"—",
+      (n.dns||[]).map(esc).join("<br>")||"—"
+     ]))+
+     '<h3 class="section">Настройка Ethernet</h3>'+
+     (physical.length?
+      '<form id="networkConfigForm" style="display:grid;gap:12px;margin-top:12px">'+
+       '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">Физический Ethernet-интерфейс'+
+        '<select name="interface" required style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)">'+options+'</select></label>'+
+       '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">Способ получения адреса'+
+        '<select name="mode" id="networkMode" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)"><option value="dhcp">DHCP — автоматически</option><option value="static">Статический IPv4</option></select></label>'+
+       '<div id="networkStaticFields" class="hidden" style="gap:10px">'+
+        '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">IPv4-адрес с префиксом'+
+         '<input name="address" placeholder="192.168.1.177/24" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)"></label>'+
+        '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">Шлюз'+
+         '<input name="gateway" placeholder="192.168.1.1" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)"></label>'+
+        '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">DNS-серверы через запятую'+
+         '<input name="dns" placeholder="1.1.1.1, 8.8.8.8" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)"></label>'+
+       '</div>'+
+       '<p class="hint">После применения у тебя будет 90 секунд, чтобы переподключиться и подтвердить настройки. Если подтверждения не будет, система автоматически вернёт прежнюю конфигурацию.</p>'+
+       '<button type="submit" style="padding:10px 14px;border:0;border-radius:7px;background:var(--accent);color:#061410;font-weight:650;cursor:pointer">Подготовить применение</button>'+
+      '</form>'+
+      '<div id="networkPrepareResult" class="hidden" style="margin-top:14px;padding:12px;background:var(--panel2);border:1px solid var(--line);border-radius:8px"></div>'
+      :
+      '<p class="hint">Физические Ethernet-интерфейсы не обнаружены. Настройка Ethernet недоступна. Виртуальные интерфейсы и Wi-Fi не предлагаются.</p>')+
+     '<h3 class="section">Подтверждение или откат</h3>'+
+     '<p class="hint">После переподключения к панели введи сохранённый ID транзакции. Подтверждение отменяет автоматический откат.</p>'+
+     '<div style="display:grid;gap:10px;margin-top:10px">'+
+      '<input id="networkConfirmId" maxlength="32" autocomplete="off" placeholder="32-символьный ID транзакции" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)">'+
+      '<div style="display:flex;flex-wrap:wrap;gap:8px">'+
+       '<button type="button" data-network-action="confirm" style="padding:9px 13px;border:0;border-radius:7px;background:var(--good);color:#061410;font-weight:650;cursor:pointer">Подтвердить настройки</button>'+
+       '<button type="button" data-network-action="rollback" style="padding:9px 13px;border:1px solid var(--warn);border-radius:7px;background:#302a1d;color:#f3d28a;cursor:pointer">Вернуть прежние настройки</button>'+
+      '</div>'+
+      '<div id="networkActionStatus" class="hint" aria-live="polite"></div>'+
+     '</div>';
+
+    const form=$("networkConfigForm");
+    if(form){
+     const mode=form.elements.mode;
+     const staticFields=$("networkStaticFields");
+     const updateMode=()=>{
+      const isStatic=mode.value==="static";
+      staticFields.style.display=isStatic?"grid":"none";
+      staticFields.classList.toggle("hidden",!isStatic);
+      for(const name of ["address","gateway","dns"]){
+       form.elements[name].required=isStatic;
+      }
+     };
+     mode.addEventListener("change",updateMode);
+     updateMode();
+
+     form.addEventListener("submit",e=>{
+      e.preventDefault();
+      const isStatic=mode.value==="static";
+      const config={
+       interface:form.elements.interface.value,
+       mode:mode.value,
+       address:isStatic?form.elements.address.value.trim():"",
+       gateway:isStatic?form.elements.gateway.value.trim():"",
+       dns:isStatic?form.elements.dns.value.split(",").map(x=>x.trim()).filter(Boolean):[]
+      };
+      if(!config.interface){
+       alert("Не выбран физический Ethernet-интерфейс.");
+       return;
+      }
+      if(isStatic&&(!config.address||!config.gateway||!config.dns.length)){
+       alert("Заполни IPv4-адрес, шлюз и хотя бы один DNS-сервер.");
+       return;
+      }
+      const bytes=new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      const id=Array.from(bytes,x=>x.toString(16).padStart(2,"0")).join("");
+      window.__SMBKDV_NETWORK_PENDING__={...config,transaction_id:id};
+
+      $("networkPrepareResult").classList.remove("hidden");
+      $("networkPrepareResult").innerHTML=
+       '<strong>Настройки подготовлены</strong>'+
+       '<p class="hint">Сохрани этот ID до применения. Он понадобится для подтверждения после переподключения.</p>'+
+       '<input id="networkPreparedId" readonly value="'+id+'" style="width:100%;background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text);font-family:monospace">'+
+       '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">'+
+        '<button type="button" data-network-action="copy" style="padding:9px 13px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);cursor:pointer">Копировать ID</button>'+
+        '<button type="button" data-network-action="apply" style="padding:9px 13px;border:0;border-radius:7px;background:var(--warn);color:#201707;font-weight:700;cursor:pointer">Применить настройки</button>'+
+       '</div>'+
+       '<p class="hint">После нажатия кнопки начнётся 90-секундный отсчёт до автоматического отката.</p>';
+      $("networkActionStatus").textContent="";
+     });
+    }
+   }
+   if(view==="services")$("viewBody").innerHTML=table(["Служба","Состояние","Управление"],Object.entries(d.systemd_units||{}).map(([k,v])=>{
+    const managed=["smb-manager.service","smbd.service","nmbd.service","smb-disk-agent.service","smbkdv-dashboard.service"].includes(k);
+    const controls=k==="smbkdv-dashboard.service"
+      ? actionButton("Перезапустить","service:restart:"+k)
+      : managed
+        ? actionButton("Запустить","service:start:"+k)+" "+actionButton("Остановить","service:stop:"+k)+" "+actionButton("Перезапустить","service:restart:"+k)
+        : "Только просмотр";
+    return [esc(k),state(v),controls];
+   }));
+   if(view==="updates")$("viewBody").innerHTML='<h3>Доступные обновления: '+esc(d.available_updates)+'</h3><p class="hint">Список рассчитан через безопасный apt-get -s upgrade. Установка пакетов будет добавлена отдельно с предварительным просмотром и подтверждением.</p>';
+   if(view==="logs")$("viewBody").innerHTML='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto;background:#0b1524;padding:12px;border-radius:8px;font-size:11px">'+(d.recent_logs||[]).map(esc).join("\n")+'</pre>';
+  }
+ }catch(e){$("viewBody").innerHTML='<div class="error">'+esc(e.message)+'</div>'}
+}
+async function refreshStatus(){const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(!r.ok)throw Error("Системная информация недоступна");return r.json()}
+navButtons.forEach(b=>b.addEventListener("click",()=>loadView(b.dataset.view)));
+$("viewBody").addEventListener("click",async e=>{
+ const networkButton=e.target.closest("[data-network-action]");
+ if(networkButton){
+  const action=networkButton.dataset.networkAction;
+  const status=$("networkActionStatus");
+  const request=async(path,data)=>{
+   const r=await fetch(path,{
+    method:"POST",
+    headers:{"X-Admin-Token":token,"Content-Type":"application/json"},
+    body:JSON.stringify(data),
+    cache:"no-store"
+   });
+   const raw=await r.text();
+   let result={};
+   try{result=raw?JSON.parse(raw):{}}catch{}
+   if(!r.ok)throw Error(result.error||result.detail||("HTTP "+r.status));
+   return result;
+  };
+  try{
+   if(action==="copy"){
+    const id=$("networkPreparedId")?.value||"";
+    if(!id)throw Error("ID транзакции не найден.");
+    try{
+     await navigator.clipboard.writeText(id);
+     status.textContent="ID скопирован.";
+    }catch{
+     $("networkPreparedId").focus();
+     $("networkPreparedId").select();
+     status.textContent="Автоматическое копирование недоступно. ID выделен — скопируй его вручную.";
+    }
+   }else if(action==="apply"){
+    const config=window.__SMBKDV_NETWORK_PENDING__;
+    if(!config)throw Error("Сначала подготовь настройки.");
+    if(!confirm("Применить сетевые настройки? Соединение с панелью может временно прерваться. Если ты не подтвердишь изменения за 90 секунд, прежняя конфигурация будет восстановлена."))return;
+    networkButton.disabled=true;
+    status.textContent="Применение настроек…";
+    const result=await request("/api/network/apply",config);
+    $("networkConfirmId").value=result.transaction_id||config.transaction_id;
+    status.textContent="Настройки применены. Сохрани ID, переподключись к панели по новому адресу и подтверди изменения в течение 90 секунд.";
+    window.__SMBKDV_NETWORK_PENDING__=null;
+   }else if(action==="confirm"){
+    const id=$("networkConfirmId").value.trim();
+    if(!/^[0-9a-f]{32}$/.test(id))throw Error("Введи корректный 32-символьный ID транзакции.");
+    if(!confirm("Подтвердить новую сетевую конфигурацию? Автоматический откат будет отменён."))return;
+    await request("/api/network/confirm",{transaction_id:id});
+    status.textContent="Новая сетевая конфигурация подтверждена.";
+    $("networkConfirmId").value="";
+    await loadView("network");
+   }else if(action==="rollback"){
+    if(!confirm("Вернуть предыдущую сетевую конфигурацию?"))return;
+    await request("/api/network/rollback",{});
+    status.textContent="Предыдущая сетевая конфигурация восстановлена.";
+    await loadView("network");
+   }
+  }catch(x){
+   if(status)status.textContent="Ошибка: "+x.message;
+   if(networkButton)networkButton.disabled=false;
+  }
+  return;
+ }
+ const disk=e.target.closest("[data-format-device]");
+ if(disk){
+  const path=disk.dataset.formatDevice, confirmText=prompt("ВНИМАНИЕ: все данные на диске будут уничтожены. Для подтверждения введите точно: FORMAT "+path);
+  if(confirmText!==("FORMAT "+path))return;
+  try{await api("/api/disks/prepare","POST",{device:path,expected_serial:disk.dataset.serial,expected_size:Number(disk.dataset.size),expected_maj_min:disk.dataset.majmin,confirm:confirmText});alert("Диск подготовлен и подключён.");await loadView("storage")}catch(x){alert("Не удалось подготовить диск: "+x.message)}
+  return;
+ }
+ const b=e.target.closest("[data-action]");if(!b)return;
+ const [action,name]=b.dataset.action.split(":");
+ try{
+  if(action==="del-share"&&confirm("Удалить SMB-ресурс "+name+"? Файлы останутся на диске.")){await api("/api/shares/"+encodeURIComponent(name),"DELETE");await loadView("shares")}
+  if(action==="del-user"&&confirm("Удалить пользователя "+name+"? Это удалит его SMB-учётную запись и права доступа.")){await api("/api/users/"+encodeURIComponent(name),"DELETE");await loadView("users")}
+  if(action==="del-group"&&confirm("Удалить группу "+name+"? Сначала удалите её права на SMB-ресурсы и участников.")){await api("/api/groups/"+encodeURIComponent(name),"DELETE");await loadView("groups")}
+  if(action==="pw-user"){const password=prompt("Новый пароль для "+name);if(password){await api("/api/users/"+encodeURIComponent(name)+"/password","PUT",{password});alert("Пароль изменён")}}
+  if(action==="add-member"){const username=prompt("Имя существующего пользователя для группы "+name);if(username){await api("/api/groups/"+encodeURIComponent(name)+"/members","POST",{username});await loadView("groups")}}
+  if(action==="service"){const [,verb,target]=b.dataset.action.split(":");if(confirm("Выполнить "+verb+" для "+target+"?")){const r=await fetch("/api/actions/service",{method:"POST",headers:{"X-Admin-Token":token,"Content-Type":"application/json"},body:JSON.stringify({name:target,action:verb,confirm:verb+":"+target})});const d=await r.json();if(!r.ok)throw Error(d.error||"Операция не выполнена");alert("Готово: "+target);await loadView(currentView)}}
+ }catch(x){alert(x.message)}
+});
+
+if(token)refresh();setInterval(refresh,10000);
+</script>
+
+<script>
+let smbManagerLoaded=false;
+function prepareSmbManager(){
+ const host=$("smb-manager-host");
+ if(!host)throw Error("Не найден контейнер SMB Manager");
+ if(!host.shadowRoot){
+  const shadow=host.attachShadow({mode:"open"});
+  const style=document.createElement("link");
+  style.rel="stylesheet";
+  style.href="/smb-manager/assets/__SMB_MANAGER_CSS_ASSET__";
+  const root=document.createElement("div");
+  root.id="smb-manager-react-root";
+  shadow.append(style,root);
+  window.__SMBKDV_REACT_ROOT__=root;
+ }else{
+  window.__SMBKDV_REACT_ROOT__=host.shadowRoot.getElementById("smb-manager-react-root");
+ }
+ if(!window.__SMBKDV_REACT_ROOT__)throw Error("Не удалось создать React root SMB Manager");
+}
+function ensureSmbManager(){
+ prepareSmbManager();
+ if(smbManagerLoaded)return;
+ smbManagerLoaded=true;
+ const script=document.createElement("script");
+ script.type="module";
+ script.src="/smb-manager/assets/__SMB_MANAGER_JS_ASSET__";
+ script.onerror=()=>{
+  smbManagerLoaded=false;
+  window.__SMBKDV_REACT_ROOT__.textContent="Не удалось загрузить интерфейс SMB Manager. Обновите страницу и проверьте доступность JS-файла.";
+ };
+ document.head.append(script);
+}
+const smbOriginalLoadView=loadView;
+loadView=async function(view){
+ const isSmb=view.startsWith("smb-");
+ $("overviewContent").classList.toggle("hidden",view!=="overview");
+ $("adminview").classList.toggle("hidden",view==="overview"||isSmb);
+ $("smb-manager-host").classList.toggle("hidden",!isSmb);
+ navButtons.forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+ if(!isSmb){await smbOriginalLoadView(view);return;}
+ if(!token){$("login").classList.remove("hidden");return;}
+ const pages={"smb-dashboard":"dashboard","smb-storages":"storages","smb-disks":"disks","smb-shares":"shares","smb-users":"users","smb-groups":"groups","smb-files":"files"};
+ const page=pages[view]||"dashboard";
+ window.__SMBKDV_PENDING_PAGE__=page;
+ ensureSmbManager();
+ if(window.__SMBKDV_NAVIGATE__)window.__SMBKDV_NAVIGATE__(page);
+};
+const smbOriginalLogin=login;
+login=async function(){
+ await smbOriginalLogin();
+ if(token){
+  window.dispatchEvent(new Event("smbkdv:auth-changed"));
+  ensureSmbManager();
+ }
+};
+$("loginbtn").onclick=login;
+window.addEventListener("smbkdv:auth-changed",()=>{
+ token=sessionStorage.getItem("smbkdv-token")||"";
+ if(token){$("login").classList.add("hidden");ensureSmbManager();}
+});
+window.addEventListener("smbkdv:logout",()=>{
+ token="";
+ sessionStorage.removeItem("smbkdv-token");
+ $("login").classList.remove("hidden");
+});
+if(token)ensureSmbManager();
+</script>
+</body></html>

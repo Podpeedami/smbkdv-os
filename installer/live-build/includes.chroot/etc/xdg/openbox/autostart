@@ -5,3 +5,9 @@
   sleep 3
   /usr/local/bin/smbkdv-installer >> /tmp/smbkdv-installer.log 2>&1
 ) &
+
+# SMBKDV OS desktop wallpaper
+(
+  sleep 1
+  feh --no-fehbg --bg-fill /usr/share/backgrounds/smbkdv-os/wallpaper.png
+) &

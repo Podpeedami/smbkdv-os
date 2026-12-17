@@ -1,0 +1,10 @@
+[Unit]
+Description=SMBKDV OS delayed network rollback timer
+
+[Timer]
+OnActiveSec=90s
+AccuracySec=1s
+Unit=smb-network-config-rollback.service
+
+[Install]
+WantedBy=timers.target

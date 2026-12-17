@@ -1,0 +1,38 @@
+[Unit]
+Description=SMBKDV OS network configuration agent
+After=systemd-networkd.service systemd-resolved.service
+Wants=systemd-networkd.service systemd-resolved.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+RuntimeDirectory=smb-network-config-agent
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+StateDirectory=smb-network-config
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 /opt/smb-network-config-agent/agent.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=no
+ReadWritePaths=/etc/systemd/network /run/smb-network-config-agent
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=~@mount @raw-io
+
+[Install]
+WantedBy=multi-user.target

@@ -1,7 +1,7 @@
 [Unit]
 Description=Shared mount root for SMB Manager managed disks
 After=local-fs-pre.target
-Before=local-fs.target docker.service smb-disk-agent.service
+Before=local-fs.target smb-disk-agent.service
 
 [Service]
 Type=oneshot

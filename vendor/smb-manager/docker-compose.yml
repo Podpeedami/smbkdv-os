@@ -1,0 +1,22 @@
+services:
+  smb-manager:
+    image: ghcr.io/podpeedami/smb-managerkdv:latest
+    container_name: smb-manager
+    restart: unless-stopped
+
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      SMB_SERVER_NAME: ${SMB_SERVER_NAME:-SMB-SERVER}
+
+    volumes:
+      - /mnt/samba:/srv/samba
+      - /mnt/smb-manager:/mnt/smb-manager:rshared
+      - ./samba:/etc/samba
+      - ./samba-lib:/var/lib/samba
+      - ./state:/state
+      - /run/smb-disk-agent:/run/smb-disk-agent:ro
+
+    ports:
+      - "${WEB_PORT:-8080}:8000"
+      - "445:445"
+      - "139:139"

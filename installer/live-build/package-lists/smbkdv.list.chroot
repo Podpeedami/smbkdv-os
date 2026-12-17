@@ -3,6 +3,9 @@ live-config
 live-config-systemd
 systemd-sysv
 xserver-xorg
+xserver-xorg-video-all
+xserver-xorg-input-all
+dbus-x11
 xinit
 lightdm
 openbox
@@ -16,3 +19,12 @@ ca-certificates
 curl
 gnupg
 sudo
+openssl
+tzdata
+debootstrap
+debian-archive-keyring
+dosfstools
+e2fsprogs
+parted
+nano
+feh

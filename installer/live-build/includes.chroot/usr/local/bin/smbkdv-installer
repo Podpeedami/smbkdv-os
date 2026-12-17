@@ -1,4 +1,16 @@
 #!/bin/sh
 set -eu
+
+# The GUI and privileged backend are installed into separate directories.
+# Make the backend modules available to the GUI even when launched by
+# Openbox/XDG autostart rather than from an interactive shell.
+export PYTHONPATH="/usr/local/lib/smbkdv-installer${PYTHONPATH:+:${PYTHONPATH}}"
+
+# Openbox and XDG autostart may both invoke this wrapper. Keep one GUI instance.
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && command -v flock >/dev/null 2>&1; then
+  exec 9>"${XDG_RUNTIME_DIR}/smbkdv-installer.lock"
+  flock -n 9 || exit 0
+fi
+
 cd /opt/smbkdv-installer
 exec /usr/bin/python3 /opt/smbkdv-installer/main.py

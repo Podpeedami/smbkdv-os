@@ -73,6 +73,23 @@ def _sysfs_backing_disks(source: str, sysfs_root: str = "/sys/class/block") -> s
     resolved_source = os.path.realpath(source_path)
     names = [Path(resolved_source).name, Path(source_path).name]
 
+    # The /dev/mapper/<name> node may be missing entirely in a Live session.
+    # Device Mapper still exposes its logical name through sysfs dm/name.
+    # Match that name to the kernel dm-N node before walking its slaves.
+    source_name = Path(source_path).name
+    try:
+        for candidate in root.iterdir():
+            try:
+                mapper_name = (candidate / "dm" / "name").read_text().strip()
+            except OSError:
+                continue
+            if mapper_name == source_name:
+                names.append(candidate.name)
+    except OSError as exc:
+        raise DiskSafetyError(
+            f"cannot inspect sysfs block devices for {source}: {exc}"
+        ) from exc
+
     # /dev/mapper/<name> is not guaranteed to be a symlink. On some Live/Ventoy
     # boots it is a block-device node whose realpath remains /dev/mapper/ventoy.
     # Match its kernel major:minor against sysfs' block-device "dev" attributes.

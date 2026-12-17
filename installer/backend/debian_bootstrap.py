@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import ipaddress
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -39,6 +40,11 @@ class TargetConfig:
     locale: str
     keyboard: str
     boot_mode: str
+    network_interface: str = "eth0"
+    network_mode: str = "dhcp"
+    network_address: str = ""
+    network_gateway: str = ""
+    network_dns: str = ""
 
 
 def validate_target_config(config: TargetConfig) -> None:
@@ -57,6 +63,32 @@ def validate_target_config(config: TargetConfig) -> None:
         raise BootstrapError("unsupported locale or keyboard layout")
     if config.boot_mode not in ("uefi", "bios"):
         raise BootstrapError("boot mode must be uefi or bios")
+
+    if config.network_mode not in ("dhcp", "static"):
+        raise BootstrapError("network mode must be dhcp or static")
+
+    if config.network_interface and (
+        not isinstance(config.network_interface, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", config.network_interface)
+        or config.network_interface in (".", "..")
+    ):
+        raise BootstrapError("invalid network interface name")
+
+    if config.network_mode == "static":
+        if not config.network_interface:
+            raise BootstrapError("static network requires a selected Ethernet interface")
+        try:
+            address = ipaddress.IPv4Interface(config.network_address)
+            gateway = ipaddress.IPv4Address(config.network_gateway)
+            if gateway not in address.network:
+                raise ValueError("gateway must be in the local subnet")
+            dns_servers = [x.strip() for x in config.network_dns.split(",") if x.strip()]
+            if not dns_servers:
+                raise ValueError("at least one DNS server is required")
+            for server in dns_servers:
+                ipaddress.IPv4Address(server)
+        except ValueError as exc:
+            raise BootstrapError(f"invalid static network configuration: {exc}") from exc
 
 
 def _run(
@@ -106,17 +138,6 @@ def _copy_file(root: Path, source: Path, relative: str, mode: int = 0o644) -> No
     os.chmod(path, mode)
 
 
-def _host_resolver_config() -> str:
-    try:
-        lines = Path("/etc/resolv.conf").read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError as exc:
-        raise BootstrapError(f"cannot read installer DNS configuration: {exc}") from exc
-    nameservers = [line.strip() for line in lines if line.strip().startswith(("nameserver ", "search ", "options "))]
-    if not any(line.startswith("nameserver ") for line in nameservers):
-        raise BootstrapError("installer has no usable DNS nameserver")
-    return "\n".join(nameservers) + "\n"
-
-
 def bootstrap_debian(
     expected: DiskIdentity,
     config: TargetConfig,
@@ -143,6 +164,15 @@ def bootstrap_debian(
         raise BootstrapError("target mount directory is not empty")
     root.mkdir(parents=True, exist_ok=True)
 
+    provisioning = Path(provisioning_dir)
+    offline = provisioning / "offline"
+    bootstrap_tar = offline / "smbkdv-bootstrap-trixie.tar"
+    debian_repo = offline / "debian"
+    if not bootstrap_tar.is_file() or not (debian_repo / "Packages.gz").is_file():
+        raise BootstrapError("offline Debian bootstrap payload is incomplete")
+    if not any(debian_repo.glob("*.deb")):
+        raise BootstrapError("offline Debian package repository is empty")
+
     p1, p2 = partition_path(expected.path, 1), partition_path(expected.path, 2)
     mounts: list[str] = []
     allowed_mountpoints: set[str] = set()
@@ -168,21 +198,32 @@ def bootstrap_debian(
             mounts.append(str(efi))
             allowed_mountpoints.add(str(efi))
 
+        target_offline = root / "opt/smbkdv-installer/provisioning/offline"
+        target_repo = target_offline / "debian"
+        target_offline.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(debian_repo, target_repo, dirs_exist_ok=True)
+        _write(
+            root,
+            "/opt/smbkdv-installer/provisioning/offline/sources.list",
+            "deb [trusted=yes arch=amd64] file:/opt/smbkdv-installer/provisioning/offline/debian ./\n",
+        )
+
         report(10, "Установка базовой системы Debian 13")
         verify()
         include = [
             "linux-image-amd64", "systemd", "systemd-sysv", "sudo",
             "openssh-server", "ca-certificates", "curl", "gnupg", "locales",
-            "keyboard-configuration", "tzdata", "grub-common",
+            "keyboard-configuration", "tzdata", "grub-common", "nano",
         ]
         # Install the boot-mode-specific GRUB package only after debconf has
         # been preseeded for the exact non-interactive target layout.
         _run(run, [
             "debootstrap", "--verbose", "--arch=amd64", "--variant=minbase",
+            "--unpack-tarball=" + str(bootstrap_tar),
             "--keyring=/usr/share/keyrings/debian-archive-keyring.gpg",
             "--components=main,contrib,non-free-firmware",
             "--include=" + ",".join(include), "trixie", str(root),
-            "https://deb.debian.org/debian",
+            "http://deb.debian.org/debian",
         ], env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
 
         report(24, "Настройка пользователя, сети, локали и часового пояса")
@@ -196,14 +237,25 @@ def bootstrap_debian(
         _write(root, "/etc/default/locale", f"LANG={config.locale}\n")
         _write(root, "/etc/default/keyboard", f'XKBLAYOUT="{config.keyboard}"\nBACKSPACE="guess"\n')
 
-        # Give apt in the chroot working DNS without binding host /etc over it.
-        _write(root, "/etc/resolv.conf", _host_resolver_config())
-
-        # Enable DHCP on wired interfaces on first boot.
-        _write(root, "/etc/systemd/network/20-wired.network",
-               "[Match]\nName=en*\n\n[Network]\nDHCP=yes\n")
-        _write(root, "/etc/systemd/network/21-wired.network",
-               "[Match]\nName=eth*\n\n[Network]\nDHCP=yes\n")
+        # Configure wired networking only when a physical NIC was detected.
+        if config.network_interface:
+            if config.network_mode == "dhcp":
+                # Match Ethernet by link type, not by its temporary interface name.
+                network_config = (
+                    "[Match]\nName=en* eth*\n\n"
+                    "[Network]\nDHCP=yes\n"
+                )
+            else:
+                network_config = (
+                    f"[Match]\nName={config.network_interface}\n\n[Network]\n"
+                    f"Address={config.network_address}\n"
+                    f"Gateway={config.network_gateway}\n"
+                )
+                for dns_server in config.network_dns.split(","):
+                    dns_server = dns_server.strip()
+                    if dns_server:
+                        network_config += f"DNS={dns_server}\n"
+            _write(root, "/etc/systemd/network/20-wired.network", network_config)
 
         verify()
         _run(run, ["chroot", str(root), "useradd", "--create-home", "--shell",
@@ -237,11 +289,18 @@ def bootstrap_debian(
         report(32, "Установка системных пакетов и ядра")
         verify()
         noninteractive = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
-        _run(run, ["chroot", str(root), "apt-get", "update"], env=noninteractive)
-        _run(run, ["chroot", str(root), "apt-get", "install", "-y",
+        apt_options = [
+            "-o", "Dir::Etc::sourcelist=/opt/smbkdv-installer/provisioning/offline/sources.list",
+            "-o", "Dir::Etc::sourceparts=-",
+        ]
+        _run(run, ["chroot", str(root), "apt-get", *apt_options, "update"], env=noninteractive)
+        _run(run, ["chroot", str(root), "apt-get", *apt_options, "install", "-y",
                    "linux-image-amd64", "systemd", "systemd-sysv",
                    "sudo", "openssh-server", "ca-certificates", "curl",
-                   "gnupg", "locales", "keyboard-configuration"], env=noninteractive)
+                   "gnupg", "locales", "keyboard-configuration",
+                   "systemd-resolved"], env=noninteractive)
+        _run(run, ["chroot", str(root), "ln", "-sfn",
+                   "/run/systemd/resolve/stub-resolv.conf", "/etc/resolv.conf"])
 
         report(38, "Установка загрузчика GRUB")
         if config.boot_mode == "bios":
@@ -251,7 +310,7 @@ def bootstrap_debian(
                  input_text=f"grub-pc grub-pc/install_devices multiselect {expected.path}\n"
                             "grub-pc grub-pc/install_devices_empty boolean false\n")
             verify()
-            _run(run, ["chroot", str(root), "apt-get", "install", "-y", "grub-pc"],
+            _run(run, ["chroot", str(root), "apt-get", *apt_options, "install", "-y", "grub-pc"],
                  env=noninteractive)
             verify()
             _run(run, ["chroot", str(root), "grub-install", "--target=i386-pc",
@@ -263,7 +322,7 @@ def bootstrap_debian(
                  input_text="grub-efi-amd64 grub-efi/install_devices multiselect\n"
                             "grub-efi-amd64 grub-efi/install_devices_empty boolean true\n")
             verify()
-            _run(run, ["chroot", str(root), "apt-get", "install", "-y",
+            _run(run, ["chroot", str(root), "apt-get", *apt_options, "install", "-y",
                        "grub-efi-amd64", "shim-signed"], env=noninteractive)
             verify()
             _run(run, ["chroot", str(root), "grub-install", "--target=x86_64-efi",

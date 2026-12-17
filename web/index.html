@@ -48,7 +48,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <body>
 <div class="layout">
 <aside class="side"><div class="brand">SMB<span>KDV</span> OS</div><nav class="nav">
-<button class="active" data-view="overview">◈ Обзор</button><small>SMB Manager</small><button data-view="smb-dashboard">◈ Управление SMB</button><button data-view="smb-storages">▤ Хранилища</button><button data-view="smb-disks">▧ Физические диски</button><button data-view="smb-shares">▣ SMB-папки</button><button data-view="smb-users">♙ Пользователи</button><button data-view="smb-groups">♟ Группы</button><button data-view="smb-files">▤ Файловый менеджер</button><small>Система</small><button data-view="services">⚙ Службы</button><button data-view="docker">▦ Docker</button><button data-view="network">⌁ Сеть</button><button data-view="updates">↻ Обновления</button><button data-view="logs">≡ Журналы</button>
+<button class="active" data-view="overview">◈ Обзор</button><small>SMB Manager</small><button data-view="smb-dashboard">◈ Управление SMB</button><button data-view="smb-storages">▤ Хранилища</button><button data-view="smb-disks">▧ Физические диски</button><button data-view="smb-shares">▣ SMB-папки</button><button data-view="smb-users">♙ Пользователи</button><button data-view="smb-groups">♟ Группы</button><button data-view="smb-files">▤ Файловый менеджер</button><small>Система</small><button data-view="services">⚙ Службы</button><button data-view="network">⌁ Сеть</button><button data-view="updates">↻ Обновления</button><button data-view="logs">≡ Журналы</button>
 </nav></aside>
 <main>
 <header class="top"><div><div class="eyebrow">Панель управления сервером</div><div class="title" id="hostname">SMBKDV OS</div><div class="sub" id="os">Подключение к серверу…</div></div><div class="pill" id="updated">Ожидание данных</div></header>
@@ -58,7 +58,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <div class="card"><h3>Средняя нагрузка</h3><div class="metric" id="load">—</div><div class="hint">За 1 / 5 / 15 минут</div></div>
 <div class="card"><h3>Сетевые адреса</h3><div class="metric" id="ip">—</div><div class="hint" id="interfaces">—</div></div>
 <div class="card wide"><h3>Состояние служб</h3><div class="statuslist" id="services"><div class="empty">Загрузка…</div></div></div>
-<div class="card wide"><h3>Контейнеры Docker</h3><div id="containers" class="empty">Загрузка…</div></div>
+
 <div class="card" style="grid-column:span 4"><h3>Накопители и файловые системы</h3><div id="disks" class="empty">Загрузка…</div></div>
 </section>
 
@@ -98,7 +98,6 @@ function render(d){
  $("services").innerHTML=Object.entries(d.services||{}).map(([k,v])=>'<div class="statusrow"><span>'+esc(k)+'</span>'+state(v)+'</div>').join("");
  const containers=d.containers||[];
  const containerRows=containers.map(item=>"<tr>"+[item.name,item.image,item.status,item.ports].map(value=>"<td>"+esc(value||"—")+"</td>").join("")+"</tr>");
- $("containers").innerHTML=containerRows.length?'<table><thead><tr><th>Контейнер</th><th>Образ</th><th>Состояние</th><th>Порты</th></tr></thead><tbody>'+containerRows.join("")+'</tbody></table>':"Контейнеры не обнаружены";
  renderDisks(d.disks);
  $("updated").textContent="Обновлено: "+new Date(d.sampled_at*1000).toLocaleTimeString();
 }
@@ -157,7 +156,7 @@ async function loadView(view){
  $("overviewContent").classList.toggle("hidden",view!=="overview");
  $("adminview").classList.toggle("hidden",view==="overview");
  navButtons.forEach(b=>b.classList.toggle("active",b.dataset.view===view));
- const titles={storage:"Диски и хранилища",shares:"Общие папки SMB",users:"Пользователи SMB",groups:"Группы SMB",services:"Системные службы",docker:"Docker",network:"Сеть",updates:"Обновления Debian",logs:"Системный журнал"};
+ const titles={storage:"Диски и хранилища",shares:"Общие папки SMB",users:"Пользователи SMB",groups:"Группы SMB",services:"Системные службы",network:"Сеть",updates:"Обновления Debian",logs:"Системный журнал"};
  $("viewTitle").textContent=titles[view]||"Управление";
  $("viewBody").innerHTML='<div class="empty">Загрузка…</div>';
  try{
@@ -194,11 +193,108 @@ async function loadView(view){
    '<h3 class="section">Накопители</h3>'+table(["Устройство","Модель","Размер","Тип / ФС","Действие"],diskRows)+
    '<h3 class="section">Использование места</h3><pre style="white-space:pre-wrap">'+esc(JSON.stringify(stats,null,2))+'</pre>'+
    '<p class="hint">Подготовка доступна только для пустого, несъёмного физического диска без разделов и точек монтирования. Перед операцией система повторно проверит серийный номер, размер, системный диск, swap и активные подключения. Все данные на выбранном диске будут уничтожены.</p>';
-  }else if(["services","docker","network","updates","logs"].includes(view)){
+  }else if(["services","network","updates","logs"].includes(view)){
    const r=await fetch("/api/details",{headers:{"X-Admin-Token":token},cache:"no-store"});
    if(!r.ok)throw Error("Не удалось загрузить системные данные: HTTP "+r.status);
    const d=await r.json();
-   if(view==="network")$("viewBody").innerHTML=table(["Интерфейс","Состояние","MAC","IP"],(d.network_interfaces||[]).map(n=>[esc(n.name),esc(n.state),esc(n.mac),(n.addresses||[]).map(esc).join(", ")]));
+   if(view==="network"){
+    const interfaces=d.network_interfaces||[];
+    const physical=interfaces.filter(n=>n.physical_ethernet===true);
+    const options=(physical.length>1?'<option value="">Выбери интерфейс…</option>':"")+
+     physical.map(n=>'<option value="'+esc(n.name)+'">'+esc(n.name)+' — '+esc(n.mac||"MAC неизвестен")+'</option>').join("");
+    $("viewBody").innerHTML=
+     '<h3>Состояние сетевой службы</h3><p class="hint">systemd-networkd: <strong>'+esc(d.networkd||"unknown")+'</strong></p>'+
+     '<h3 class="section">Сетевые интерфейсы</h3>'+
+     table(["Интерфейс","Состояние","MAC","IP / префикс","Шлюз","DNS"],interfaces.map(n=>[
+      esc(n.name),esc(n.state),esc(n.mac),
+      (n.addresses||[]).map(esc).join("<br>")||"—",
+      (n.gateways||[]).map(esc).join("<br>")||"—",
+      (n.dns||[]).map(esc).join("<br>")||"—"
+     ]))+
+     '<h3 class="section">Настройка Ethernet</h3>'+
+     (physical.length?
+      '<form id="networkConfigForm" style="display:grid;gap:12px;margin-top:12px">'+
+       '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">Физический Ethernet-интерфейс'+
+        '<select name="interface" required style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)">'+options+'</select></label>'+
+       '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">Способ получения адреса'+
+        '<select name="mode" id="networkMode" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)"><option value="dhcp">DHCP — автоматически</option><option value="static">Статический IPv4</option></select></label>'+
+       '<div id="networkStaticFields" class="hidden" style="gap:10px">'+
+        '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">IPv4-адрес с префиксом'+
+         '<input name="address" placeholder="192.168.1.177/24" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)"></label>'+
+        '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">Шлюз'+
+         '<input name="gateway" placeholder="192.168.1.1" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)"></label>'+
+        '<label style="display:grid;gap:5px;color:var(--muted);font-size:13px">DNS-серверы через запятую'+
+         '<input name="dns" placeholder="1.1.1.1, 8.8.8.8" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)"></label>'+
+       '</div>'+
+       '<p class="hint">После применения у тебя будет 90 секунд, чтобы переподключиться и подтвердить настройки. Если подтверждения не будет, система автоматически вернёт прежнюю конфигурацию.</p>'+
+       '<button type="submit" style="padding:10px 14px;border:0;border-radius:7px;background:var(--accent);color:#061410;font-weight:650;cursor:pointer">Подготовить применение</button>'+
+      '</form>'+
+      '<div id="networkPrepareResult" class="hidden" style="margin-top:14px;padding:12px;background:var(--panel2);border:1px solid var(--line);border-radius:8px"></div>'
+      :
+      '<p class="hint">Физические Ethernet-интерфейсы не обнаружены. Настройка Ethernet недоступна. Виртуальные интерфейсы и Wi-Fi не предлагаются.</p>')+
+     '<h3 class="section">Подтверждение или откат</h3>'+
+     '<p class="hint">После переподключения к панели введи сохранённый ID транзакции. Подтверждение отменяет автоматический откат.</p>'+
+     '<div style="display:grid;gap:10px;margin-top:10px">'+
+      '<input id="networkConfirmId" maxlength="32" autocomplete="off" placeholder="32-символьный ID транзакции" style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text)">'+
+      '<div style="display:flex;flex-wrap:wrap;gap:8px">'+
+       '<button type="button" data-network-action="confirm" style="padding:9px 13px;border:0;border-radius:7px;background:var(--good);color:#061410;font-weight:650;cursor:pointer">Подтвердить настройки</button>'+
+       '<button type="button" data-network-action="rollback" style="padding:9px 13px;border:1px solid var(--warn);border-radius:7px;background:#302a1d;color:#f3d28a;cursor:pointer">Вернуть прежние настройки</button>'+
+      '</div>'+
+      '<div id="networkActionStatus" class="hint" aria-live="polite"></div>'+
+     '</div>';
+
+    const form=$("networkConfigForm");
+    if(form){
+     const mode=form.elements.mode;
+     const staticFields=$("networkStaticFields");
+     const updateMode=()=>{
+      const isStatic=mode.value==="static";
+      staticFields.style.display=isStatic?"grid":"none";
+      staticFields.classList.toggle("hidden",!isStatic);
+      for(const name of ["address","gateway","dns"]){
+       form.elements[name].required=isStatic;
+      }
+     };
+     mode.addEventListener("change",updateMode);
+     updateMode();
+
+     form.addEventListener("submit",e=>{
+      e.preventDefault();
+      const isStatic=mode.value==="static";
+      const config={
+       interface:form.elements.interface.value,
+       mode:mode.value,
+       address:isStatic?form.elements.address.value.trim():"",
+       gateway:isStatic?form.elements.gateway.value.trim():"",
+       dns:isStatic?form.elements.dns.value.split(",").map(x=>x.trim()).filter(Boolean):[]
+      };
+      if(!config.interface){
+       alert("Не выбран физический Ethernet-интерфейс.");
+       return;
+      }
+      if(isStatic&&(!config.address||!config.gateway||!config.dns.length)){
+       alert("Заполни IPv4-адрес, шлюз и хотя бы один DNS-сервер.");
+       return;
+      }
+      const bytes=new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      const id=Array.from(bytes,x=>x.toString(16).padStart(2,"0")).join("");
+      window.__SMBKDV_NETWORK_PENDING__={...config,transaction_id:id};
+
+      $("networkPrepareResult").classList.remove("hidden");
+      $("networkPrepareResult").innerHTML=
+       '<strong>Настройки подготовлены</strong>'+
+       '<p class="hint">Сохрани этот ID до применения. Он понадобится для подтверждения после переподключения.</p>'+
+       '<input id="networkPreparedId" readonly value="'+id+'" style="width:100%;background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:10px;color:var(--text);font-family:monospace">'+
+       '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">'+
+        '<button type="button" data-network-action="copy" style="padding:9px 13px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);cursor:pointer">Копировать ID</button>'+
+        '<button type="button" data-network-action="apply" style="padding:9px 13px;border:0;border-radius:7px;background:var(--warn);color:#201707;font-weight:700;cursor:pointer">Применить настройки</button>'+
+       '</div>'+
+       '<p class="hint">После нажатия кнопки начнётся 90-секундный отсчёт до автоматического отката.</p>';
+      $("networkActionStatus").textContent="";
+     });
+    }
+   }
    if(view==="services")$("viewBody").innerHTML=table(["Служба","Состояние","Управление"],Object.entries(d.systemd_units||{}).map(([k,v])=>{
     const managed=["smb-manager.service","smbd.service","nmbd.service","smb-disk-agent.service","smbkdv-dashboard.service"].includes(k);
     const controls=k==="smbkdv-dashboard.service"
@@ -208,7 +304,6 @@ async function loadView(view){
         : "Только просмотр";
     return [esc(k),state(v),controls];
    }));
-   if(view==="docker"){const s=await refreshStatus();$("viewBody").innerHTML=table(["Контейнер","Образ","Состояние","Порты","Управление"],(s.containers||[]).map(x=>[esc(x.name),esc(x.image),esc(x.status),esc(x.ports),actionButton("Запустить","container:start:"+x.name)+" "+actionButton("Остановить","container:stop:"+x.name)+" "+actionButton("Перезапустить","container:restart:"+x.name)]));}
    if(view==="updates")$("viewBody").innerHTML='<h3>Доступные обновления: '+esc(d.available_updates)+'</h3><p class="hint">Список рассчитан через безопасный apt-get -s upgrade. Установка пакетов будет добавлена отдельно с предварительным просмотром и подтверждением.</p>';
    if(view==="logs")$("viewBody").innerHTML='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto;background:#0b1524;padding:12px;border-radius:8px;font-size:11px">'+(d.recent_logs||[]).map(esc).join("\n")+'</pre>';
   }
@@ -217,6 +312,65 @@ async function loadView(view){
 async function refreshStatus(){const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(!r.ok)throw Error("Системная информация недоступна");return r.json()}
 navButtons.forEach(b=>b.addEventListener("click",()=>loadView(b.dataset.view)));
 $("viewBody").addEventListener("click",async e=>{
+ const networkButton=e.target.closest("[data-network-action]");
+ if(networkButton){
+  const action=networkButton.dataset.networkAction;
+  const status=$("networkActionStatus");
+  const request=async(path,data)=>{
+   const r=await fetch(path,{
+    method:"POST",
+    headers:{"X-Admin-Token":token,"Content-Type":"application/json"},
+    body:JSON.stringify(data),
+    cache:"no-store"
+   });
+   const raw=await r.text();
+   let result={};
+   try{result=raw?JSON.parse(raw):{}}catch{}
+   if(!r.ok)throw Error(result.error||result.detail||("HTTP "+r.status));
+   return result;
+  };
+  try{
+   if(action==="copy"){
+    const id=$("networkPreparedId")?.value||"";
+    if(!id)throw Error("ID транзакции не найден.");
+    try{
+     await navigator.clipboard.writeText(id);
+     status.textContent="ID скопирован.";
+    }catch{
+     $("networkPreparedId").focus();
+     $("networkPreparedId").select();
+     status.textContent="Автоматическое копирование недоступно. ID выделен — скопируй его вручную.";
+    }
+   }else if(action==="apply"){
+    const config=window.__SMBKDV_NETWORK_PENDING__;
+    if(!config)throw Error("Сначала подготовь настройки.");
+    if(!confirm("Применить сетевые настройки? Соединение с панелью может временно прерваться. Если ты не подтвердишь изменения за 90 секунд, прежняя конфигурация будет восстановлена."))return;
+    networkButton.disabled=true;
+    status.textContent="Применение настроек…";
+    const result=await request("/api/network/apply",config);
+    $("networkConfirmId").value=result.transaction_id||config.transaction_id;
+    status.textContent="Настройки применены. Сохрани ID, переподключись к панели по новому адресу и подтверди изменения в течение 90 секунд.";
+    window.__SMBKDV_NETWORK_PENDING__=null;
+   }else if(action==="confirm"){
+    const id=$("networkConfirmId").value.trim();
+    if(!/^[0-9a-f]{32}$/.test(id))throw Error("Введи корректный 32-символьный ID транзакции.");
+    if(!confirm("Подтвердить новую сетевую конфигурацию? Автоматический откат будет отменён."))return;
+    await request("/api/network/confirm",{transaction_id:id});
+    status.textContent="Новая сетевая конфигурация подтверждена.";
+    $("networkConfirmId").value="";
+    await loadView("network");
+   }else if(action==="rollback"){
+    if(!confirm("Вернуть предыдущую сетевую конфигурацию?"))return;
+    await request("/api/network/rollback",{});
+    status.textContent="Предыдущая сетевая конфигурация восстановлена.";
+    await loadView("network");
+   }
+  }catch(x){
+   if(status)status.textContent="Ошибка: "+x.message;
+   if(networkButton)networkButton.disabled=false;
+  }
+  return;
+ }
  const disk=e.target.closest("[data-format-device]");
  if(disk){
   const path=disk.dataset.formatDevice, confirmText=prompt("ВНИМАНИЕ: все данные на диске будут уничтожены. Для подтверждения введите точно: FORMAT "+path);
@@ -232,7 +386,7 @@ $("viewBody").addEventListener("click",async e=>{
   if(action==="del-group"&&confirm("Удалить группу "+name+"? Сначала удалите её права на SMB-ресурсы и участников.")){await api("/api/groups/"+encodeURIComponent(name),"DELETE");await loadView("groups")}
   if(action==="pw-user"){const password=prompt("Новый пароль для "+name);if(password){await api("/api/users/"+encodeURIComponent(name)+"/password","PUT",{password});alert("Пароль изменён")}}
   if(action==="add-member"){const username=prompt("Имя существующего пользователя для группы "+name);if(username){await api("/api/groups/"+encodeURIComponent(name)+"/members","POST",{username});await loadView("groups")}}
-  if(action==="service"||action==="container"){const [kind,verb,target]=b.dataset.action.split(":");if(confirm("Выполнить "+verb+" для "+target+"?")){const r=await fetch("/api/actions/"+(kind==="service"?"service":"container"),{method:"POST",headers:{"X-Admin-Token":token,"Content-Type":"application/json"},body:JSON.stringify({name:target,action:verb,confirm:verb+":"+target})});const d=await r.json();if(!r.ok)throw Error(d.error||"Операция не выполнена");alert("Готово: "+target);await loadView(currentView)}}
+  if(action==="service"){const [,verb,target]=b.dataset.action.split(":");if(confirm("Выполнить "+verb+" для "+target+"?")){const r=await fetch("/api/actions/service",{method:"POST",headers:{"X-Admin-Token":token,"Content-Type":"application/json"},body:JSON.stringify({name:target,action:verb,confirm:verb+":"+target})});const d=await r.json();if(!r.ok)throw Error(d.error||"Операция не выполнена");alert("Готово: "+target);await loadView(currentView)}}
  }catch(x){alert(x.message)}
 });
 

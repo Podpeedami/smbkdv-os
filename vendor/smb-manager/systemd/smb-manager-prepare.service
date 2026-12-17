@@ -1,0 +1,17 @@
+[Unit]
+Description=Prepare Samba configuration and SMB Manager host accounts
+After=local-fs.target
+Before=smbd.service smb-manager.service
+Requires=smb-disk-mount-root.service
+After=smb-disk-mount-root.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /opt/smb-manager/scripts/prepare-host.py
+RemainAfterExit=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

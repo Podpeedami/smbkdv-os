@@ -8,6 +8,7 @@ devices; execution belongs to the separately privileged installer service.
 from __future__ import annotations
 
 import re
+import ipaddress
 from dataclasses import dataclass
 from typing import Literal
 
@@ -26,6 +27,11 @@ class InstallConfig:
     keyboard: str = "us"
     boot_mode: Literal["uefi", "bios"] = "uefi"
     admin_token: str = ""
+    network_interface: str = "eth0"
+    network_mode: str = "dhcp"
+    network_address: str = ""
+    network_gateway: str = ""
+    network_dns: str = ""
 
 
 @dataclass(frozen=True)
@@ -86,6 +92,38 @@ def validate_config(config: InstallConfig) -> None:
     if config.admin_token and len(config.admin_token) < 32:
         raise InstallPlanError("admin token must contain at least 32 characters")
 
+    if config.network_mode not in ("dhcp", "static"):
+        raise InstallPlanError("network mode must be dhcp or static")
+
+    if config.network_interface and (
+        not isinstance(config.network_interface, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", config.network_interface)
+        or config.network_interface in (".", "..")
+    ):
+        raise InstallPlanError("network interface name is invalid")
+
+    if config.network_mode == "static":
+        if not config.network_interface:
+            raise InstallPlanError("static network requires a selected Ethernet interface")
+        try:
+            address = ipaddress.IPv4Interface(config.network_address)
+            gateway = ipaddress.IPv4Address(config.network_gateway)
+            if address.ip.is_unspecified or address.ip.is_multicast:
+                raise ValueError("invalid IPv4 address")
+            if gateway.is_unspecified or gateway.is_multicast:
+                raise ValueError("invalid gateway")
+            if gateway not in address.network:
+                raise ValueError("gateway must be in the local subnet")
+            dns = [x.strip() for x in config.network_dns.split(",") if x.strip()]
+            if not dns:
+                raise ValueError("at least one DNS server is required")
+            for server in dns:
+                ip = ipaddress.IPv4Address(server)
+                if ip.is_unspecified or ip.is_multicast:
+                    raise ValueError("invalid DNS server")
+        except ValueError as exc:
+            raise InstallPlanError(f"invalid static network configuration: {exc}") from exc
+
 
 def build_plan(disk_path: str, config: InstallConfig) -> InstallPlan:
     """Return a reviewable plan; caller must independently revalidate the disk."""
@@ -118,10 +156,10 @@ def build_plan(disk_path: str, config: InstallConfig) -> InstallPlan:
         "e2fsprogs",
         "locales",
         "keyboard-configuration",
+        "nano",
     )
     services = (
         "ssh",
-        "docker",
         "smb-disk-mount-root",
         "smb-disk-agent",
         "smb-manager",

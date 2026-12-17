@@ -23,7 +23,7 @@ SOCKET_PATH = "/run/smbkdv-installer/install.sock"
 MAX_REQUEST = 16 * 1024
 TOP_LEVEL_FIELDS = {"protocol", "action", "identity", "confirmation", "config"}
 IDENTITY_FIELDS = {"path", "size_bytes", "model", "serial", "wwn", "major_minor"}
-CONFIG_FIELDS = {"hostname", "username", "timezone", "password_hash", "locale", "keyboard", "boot_mode"}
+CONFIG_FIELDS = {"hostname", "username", "timezone", "password_hash", "locale", "keyboard", "boot_mode", "network_interface", "network_mode", "network_address", "network_gateway", "network_dns"}
 
 
 class InstallRequestError(ValueError):

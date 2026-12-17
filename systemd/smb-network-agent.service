@@ -1,0 +1,34 @@
+[Unit]
+Description=SMBKDV OS network inventory agent
+After=systemd-networkd.service systemd-resolved.service
+Wants=systemd-networkd.service systemd-resolved.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+RuntimeDirectory=smb-network-agent
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /opt/smb-network-agent/agent.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=no
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=~@mount @raw-io
+
+[Install]
+WantedBy=multi-user.target

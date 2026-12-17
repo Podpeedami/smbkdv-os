@@ -6,6 +6,7 @@ import argparse
 import ctypes
 import ctypes.util
 import hmac
+import http.client
 import json
 import mimetypes
 import os
@@ -96,35 +97,14 @@ def system_status() -> dict:
         except OSError:
             pass
 
-    smb_service = service_state("smb-manager.service")
-    if smb_service == "unknown":
-        # Compatibility with older installations that still run SMB Manager in Docker.
-        smb_state = command(["/usr/bin/docker", "inspect", "--format={{.State.Status}}", "smb-manager"])
-        smb_manager_state = "active" if smb_state == "running" else ("inactive" if smb_state else "unknown")
-    else:
-        smb_manager_state = smb_service
     services = {
-        "Docker": service_state("docker.service"),
-        "SMB Manager": smb_manager_state,
+        "SMB Manager": service_state("smb-manager.service"),
         "Samba": service_state("smbd.service"),
         "NetBIOS": service_state("nmbd.service"),
         "Disk agent": service_state("smb-disk-agent.service"),
         "Disk mount root": service_state("smb-disk-mount-root.service"),
         "Dashboard": service_state("smbkdv-dashboard.service"),
     }
-    containers = []
-    docker_raw = command(["/usr/bin/docker", "ps", "--format", "{{json .}}"])
-    for line in docker_raw.splitlines():
-        try:
-            item = json.loads(line)
-            containers.append({
-                "name": item.get("Names", ""),
-                "image": item.get("Image", ""),
-                "status": item.get("Status", ""),
-                "ports": item.get("Ports", ""),
-            })
-        except json.JSONDecodeError:
-            continue
 
     return {
         "hostname": socket.gethostname(),
@@ -139,9 +119,142 @@ def system_status() -> dict:
         "addresses": addresses,
         "disks": disks,
         "services": services,
-        "containers": containers,
         "sampled_at": int(time.time()),
     }
+
+
+NETWORK_AGENT_SOCKET = "/run/smb-network-agent/agent.sock"
+
+
+NETWORK_CONFIG_AGENT_SOCKET = "/run/smb-network-config-agent/agent.sock"
+NETWORK_CONFIG_ROUTES = {
+    "/api/network/apply": "/v1/apply",
+    "/api/network/confirm": "/v1/confirm",
+    "/api/network/rollback": "/v1/rollback",
+}
+
+
+def network_config_request(agent_path: str, data: dict) -> tuple[int, dict]:
+    """Send one allowlisted request to the privileged network configuration agent."""
+    if agent_path not in NETWORK_CONFIG_ROUTES.values():
+        raise ValueError("Unsupported network configuration operation")
+    if not isinstance(data, dict):
+        raise ValueError("Request must be an object")
+
+    body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(body) > 8192:
+        raise ValueError("Request body is too large")
+
+    sock = None
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(10.0)
+        sock.connect(NETWORK_CONFIG_AGENT_SOCKET)
+        request = (
+            f"POST {agent_path} HTTP/1.0\r\n"
+            "Host: localhost\r\n"
+            "Content-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n"
+            "Connection: close\r\n"
+            "\r\n"
+        ).encode("ascii") + body
+        sock.sendall(request)
+
+        response = http.client.HTTPResponse(sock)
+        response.begin()
+        raw = response.read(65537)
+        if len(raw) > 65536:
+            return 502, {"error": "agent_response_too_large"}
+
+        result = json.loads(raw.decode("utf-8"))
+        if not isinstance(result, dict):
+            return 502, {"error": "invalid_agent_response"}
+        return response.status, result
+    except (OSError, socket.timeout, http.client.HTTPException):
+        return 503, {"error": "network_configuration_agent_unavailable"}
+    except (UnicodeError, ValueError, TypeError):
+        return 502, {"error": "invalid_network_configuration_agent_response"}
+    finally:
+        if sock is not None:
+            sock.close()
+
+
+def handle_network_config_action(handler: BaseHTTPRequestHandler) -> bool:
+    """Authenticate and proxy allowlisted network configuration operations."""
+    path = urlparse(handler.path).path
+    agent_path = NETWORK_CONFIG_ROUTES.get(path)
+    if agent_path is None:
+        return False
+
+    expected = os.environ.get("ADMIN_TOKEN", "")
+    supplied = handler.headers.get("X-Admin-Token", "")
+    if not expected or not hmac.compare_digest(supplied, expected):
+        handler.send_bytes(
+            401, "application/json; charset=utf-8",
+            b'{"error":"unauthorized"}',
+        )
+        return True
+
+    try:
+        length_text = handler.headers.get("Content-Length", "")
+        if not length_text.isdigit():
+            raise ValueError("invalid content length")
+        length = int(length_text)
+        if length > 8192:
+            raise ValueError("request body is too large")
+        if length == 0:
+            data = {}
+        else:
+            data = json.loads(handler.rfile.read(length).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("request must be an object")
+    except (ValueError, UnicodeError, json.JSONDecodeError):
+        handler.send_bytes(
+            400, "application/json; charset=utf-8",
+            b'{"error":"invalid JSON body"}',
+        )
+        return True
+
+    status, result = network_config_request(agent_path, data)
+    handler.send_bytes(
+        status,
+        "application/json; charset=utf-8",
+        json.dumps(result, ensure_ascii=False).encode("utf-8"),
+    )
+    return True
+
+
+def network_agent_inventory() -> dict | None:
+    """Read inventory from the isolated, read-only network agent."""
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(3.0)
+        sock.connect(NETWORK_AGENT_SOCKET)
+        sock.sendall(
+            b"GET /v1/network HTTP/1.0\r\n"
+            b"Host: localhost\r\n"
+            b"Connection: close\r\n\r\n"
+        )
+        response = http.client.HTTPResponse(sock)
+        response.begin()
+        if response.status != 200:
+            return None
+        body = response.read(1024 * 1024 + 1)
+        if len(body) > 1024 * 1024:
+            return None
+        data = json.loads(body.decode("utf-8"))
+        if not isinstance(data, dict):
+            return None
+        if not isinstance(data.get("interfaces"), list):
+            return None
+        if not isinstance(data.get("networkd"), str):
+            return None
+        return data
+    except (OSError, socket.timeout, http.client.HTTPException,
+            UnicodeError, ValueError, TypeError):
+        return None
+    finally:
+        sock.close()
 
 
 def management_details() -> dict:
@@ -167,24 +280,57 @@ def management_details() -> dict:
             walk(node.get("children"))
     walk(status.get("disks", []))
 
+    agent_data = network_agent_inventory()
     network = []
-    raw_links = command(["/usr/sbin/ip", "-j", "address", "show"])
-    if raw_links:
-        try:
-            for link in json.loads(raw_links):
-                network.append({
-                    "name": link.get("ifname", ""),
-                    "state": link.get("operstate", "unknown"),
-                    "mac": link.get("address", ""),
-                    "addresses": [a.get("local", "") for a in link.get("addr_info", []) if a.get("local")],
-                })
-        except (json.JSONDecodeError, TypeError):
-            pass
+    if agent_data is not None:
+        for link in agent_data["interfaces"]:
+            if not isinstance(link, dict):
+                continue
+            addresses = []
+            for item in link.get("addresses", []):
+                if not isinstance(item, dict):
+                    continue
+                address = item.get("address")
+                prefix = item.get("prefix")
+                if isinstance(address, str) and address:
+                    addresses.append(
+                        f"{address}/{prefix}" if isinstance(prefix, int) else address
+                    )
+            network.append({
+                "name": link.get("name", ""),
+                "physical_ethernet": link.get("physical_ethernet") is True,
+                "state": link.get("state", "unknown"),
+                "mac": link.get("mac", ""),
+                "addresses": addresses,
+                "gateways": link.get("gateways", []),
+                "dns": link.get("dns", []),
+            })
+    else:
+        # Fallback for installations where the network agent is unavailable.
+        raw_links = command(["/usr/sbin/ip", "-j", "address", "show"])
+        if raw_links:
+            try:
+                for link in json.loads(raw_links):
+                    network.append({
+                        "name": link.get("ifname", ""),
+                        "physical_ethernet": False,
+                        "state": link.get("operstate", "unknown"),
+                        "mac": link.get("address", ""),
+                        "addresses": [
+                            a.get("local", "")
+                            for a in link.get("addr_info", [])
+                            if a.get("local")
+                        ],
+                        "gateways": [],
+                        "dns": [],
+                    })
+            except (json.JSONDecodeError, TypeError):
+                pass
 
     unit_names = [
-        "smb-manager.service", "smbd.service", "nmbd.service", "docker.service",
+        "smb-manager.service", "smbd.service", "nmbd.service",
         "smb-disk-agent.service", "smb-disk-mount-root.service",
-        "smbkdv-dashboard.service",
+        "smbkdv-dashboard.service", "smb-network-agent.service",
     ]
     units = {name: service_state(name) for name in unit_names}
     logs = command(["/usr/bin/journalctl", "-n", "80", "--no-pager", "-o", "short-iso"], timeout=8.0)
@@ -193,6 +339,7 @@ def management_details() -> dict:
     return {
         "filesystems": filesystems,
         "network_interfaces": network,
+        "networkd": agent_data.get("networkd", "unknown") if agent_data else "unknown",
         "systemd_units": units,
         "recent_logs": logs.splitlines()[-80:],
         "available_updates": updates,
@@ -209,7 +356,7 @@ SMB_ROUTES = {
         re.compile(r"^/api/files/(?:list|download)$"),
     ),
     "POST": (
-        re.compile(r"^/api/disks/(?:prepare|reformat)$"),
+        re.compile(r"^/api/disks/(?:prepare|reformat|mount-existing|unmount)$"),
         re.compile(r"^/api/(?:users|groups|shares)$"),
         re.compile(r"^/api/groups/[A-Za-z0-9._-]{1,32}/members$"),
         re.compile(r"^/api/files/(?:mkdir|rename|upload|transfer)$"),
@@ -374,13 +521,15 @@ def handle_login(handler: BaseHTTPRequestHandler) -> bool:
 
 def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
     path = urlparse(handler.path).path
-    if path not in {"/api/actions/service", "/api/actions/container"}:
+    if path != "/api/actions/service":
         return False
+
     expected = os.environ.get("ADMIN_TOKEN", "")
     supplied = handler.headers.get("X-Admin-Token", "")
     if not expected or not hmac.compare_digest(supplied, expected):
         handler.send_bytes(401, "application/json; charset=utf-8", b'{"error":"unauthorized"}')
         return True
+
     try:
         length = int(handler.headers.get("Content-Length", "0"))
         if length < 1 or length > 8192:
@@ -389,9 +538,11 @@ def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
     except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
         handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid JSON body"}')
         return True
+
     if not isinstance(data, dict):
         handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid request"}')
         return True
+
     name = data.get("name")
     action = data.get("action")
     if not isinstance(action, str) or action not in {"start", "stop", "restart"} or not isinstance(name, str):
@@ -400,44 +551,34 @@ def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
     if data.get("confirm") != f"{action}:{name}":
         handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"confirmation mismatch"}')
         return True
-    if path.endswith("/service"):
-        allowed = {
-            "smb-manager.service", "smbd.service", "nmbd.service",
-            "smb-disk-agent.service", "smbkdv-dashboard.service",
-        }
-        if name not in allowed:
-            handler.send_bytes(403, "application/json; charset=utf-8", b'{"error":"service is not manageable"}')
-            return True
-        argv = ["/usr/bin/systemctl", action, name]
-    else:
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name):
-            handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid container name"}')
-            return True
-        try:
-            listed = subprocess.run(
-                ["/usr/bin/docker", "ps", "-a", "--format", "{{.Names}}"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8, check=False,
-            )
-        except (OSError, subprocess.SubprocessError):
-            handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"Docker is unavailable"}')
-            return True
-        if listed.returncode != 0:
-            handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"Docker is unavailable"}')
-            return True
-        if name not in listed.stdout.splitlines():
-            handler.send_bytes(404, "application/json; charset=utf-8", b'{"error":"container not found"}')
-            return True
-        argv = ["/usr/bin/docker", action, name]
+
+    allowed = {
+        "smb-manager.service", "smbd.service", "nmbd.service",
+        "smb-disk-agent.service", "smbkdv-dashboard.service",
+    }
+    if name not in allowed:
+        handler.send_bytes(403, "application/json; charset=utf-8", b'{"error":"service is not manageable"}')
+        return True
+
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+        result = subprocess.run(
+            ["/usr/bin/systemctl", action, name],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60, check=False,
+        )
     except (OSError, subprocess.SubprocessError):
         handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"action execution failed"}')
         return True
+
     if result.returncode != 0:
         message = (result.stderr or result.stdout or "action failed")[-2000:]
         handler.send_bytes(409, "application/json; charset=utf-8", json.dumps({"error": message}).encode("utf-8"))
         return True
-    handler.send_bytes(200, "application/json; charset=utf-8", json.dumps({"ok": True, "name": name, "action": action}).encode("utf-8"))
+
+    handler.send_bytes(
+        200, "application/json; charset=utf-8",
+        json.dumps({"ok": True, "name": name, "action": action}).encode("utf-8"),
+    )
     return True
 
 
@@ -463,6 +604,8 @@ class Handler(BaseHTTPRequestHandler):
         if handle_login(self):
             return
         if handle_system_action(self):
+            return
+        if handle_network_config_action(self):
             return
         if not proxy_smb_api(self, "POST"):
             self.send_bytes(404, "text/plain; charset=utf-8", b"not found\n")

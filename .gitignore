@@ -1,0 +1,6 @@
+
+# SMB Manager vendored build artifacts
+vendor/smb-manager/frontend/node_modules/
+vendor/smb-manager/frontend/dist/
+vendor/smb-manager/**/__pycache__/
+vendor/smb-manager/**/*.py[cod]

@@ -1,0 +1,25 @@
+[Unit]
+Description=SMBKDV OS automatic network configuration rollback
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=root
+Restart=on-failure
+RestartSec=15s
+Group=root
+ExecStart=/usr/bin/python3 /opt/smb-network-config-agent/rollback.py
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=no
+ReadWritePaths=/etc/systemd/network /var/lib/smb-network-config
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=~@mount @raw-io

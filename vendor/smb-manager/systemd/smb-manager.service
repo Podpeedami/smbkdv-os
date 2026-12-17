@@ -1,0 +1,29 @@
+[Unit]
+Description=SMB Manager native web application and API
+Wants=network-online.target
+After=network-online.target local-fs.target smbd.service smb-disk-mount-root.service smb-disk-agent.service
+Requires=smbd.service smb-disk-mount-root.service smb-disk-agent.service
+ConditionPathIsDirectory=/opt/smb-manager/backend
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=/opt/smbkdv/.env
+Environment=DATA_ROOT=/mnt/samba
+Environment=STATE_FILE=/opt/smbkdv/state/state.json
+Environment=STORAGE_ROOTS_FILE=/opt/smbkdv/state/storage-roots.json
+Environment=MANAGED_MOUNT_ROOT=/mnt/smb-manager
+Environment=DISK_AGENT_SOCKET=/run/smb-disk-agent/agent.sock
+Environment=FRONTEND_DIR=/opt/smb-manager/frontend
+Environment=SMB_CONF=/etc/samba/smb.conf
+Environment=SHARES_CONF=/etc/samba/shares.conf
+ExecStartPre=/usr/bin/python3 /opt/smb-manager/scripts/prepare-host.py
+ExecStart=/opt/smb-manager/venv/bin/uvicorn app.main:app --app-dir /opt/smb-manager/backend --host 0.0.0.0 --port 8082
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=90
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

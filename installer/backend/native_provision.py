@@ -222,20 +222,50 @@ def install_native_stack(
             progress(percent, message)
 
     archive = provisioning / "smb-manager-source.tar.gz"
+    frontend_archive = provisioning / "smb-manager-frontend.tar.gz"
     web_source = provisioning / "web"
     dashboard_unit = provisioning / "smbkdv-dashboard.service"
-    if not archive.is_file() or not web_source.joinpath("server.py").is_file() or not dashboard_unit.is_file():
-        raise RuntimeError("native SMB Manager provisioning bundle is incomplete")
+    network_agent_source = provisioning / "network-agent" / "agent.py"
+    network_agent_unit = provisioning / "smb-network-agent.service"
+    network_config_source = provisioning / "network-config-agent"
+    network_config_units = {
+        name: provisioning / name
+        for name in (
+            "smb-network-config-agent.service",
+            "smb-network-config-rollback.service",
+            "smb-network-config-rollback.timer",
+        )
+    }
+    offline = provisioning / "offline"
+    debian_repo = offline / "debian"
+    wheelhouse = offline / "python"
+    if (not archive.is_file() or not frontend_archive.is_file()
+            or not web_source.joinpath("server.py").is_file() or not dashboard_unit.is_file()
+            or not network_agent_source.is_file() or not network_agent_unit.is_file()
+            or not all((network_config_source / name).is_file()
+                       for name in ("agent.py", "config.py", "transaction.py", "rollback.py"))
+            or not all(path.is_file() for path in network_config_units.values())
+            or not (debian_repo / "Packages.gz").is_file()
+            or not wheelhouse.is_dir() or not any(wheelhouse.glob("*.whl"))):
+        raise RuntimeError("native SMB Manager provisioning or offline payload is incomplete")
 
-    report(42, "Установка пакетов Samba, Python и Node.js")
+    report(42, "Установка пакетов Samba и Python")
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
-    _run(run, ["chroot", str(root), "apt-get", "update"], env=env)
+    target_offline = root / "opt/smbkdv-installer/provisioning/offline"
+    target_wheels = target_offline / "python"
+    target_offline.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(wheelhouse, target_wheels, dirs_exist_ok=True)
+    apt_options = [
+        "-o", "Dir::Etc::sourcelist=/opt/smbkdv-installer/provisioning/offline/sources.list",
+        "-o", "Dir::Etc::sourceparts=-",
+    ]
+    _run(run, ["chroot", str(root), "apt-get", *apt_options, "update"], env=env)
     _run(run, [
-        "chroot", str(root), "apt-get", "install", "-y", "--no-install-recommends",
+        "chroot", str(root), "apt-get", *apt_options, "install", "-y", "--no-install-recommends",
         "acl", "ca-certificates", "curl", "gdisk", "e2fsprogs", "iproute2",
-        "nodejs", "npm", "parted", "python3", "python3-venv", "samba",
+        "parted", "python3", "python3-venv", "samba",
         "samba-common-bin", "smbclient", "util-linux", "openssl",
-        "docker.io", "docker-cli", "docker-compose", "libcrypt1",
+        "libcrypt1", "nano",
     ], env=env)
 
     report(52, "Подготовка исходников SMB Manager")
@@ -249,37 +279,30 @@ def install_native_stack(
         _copy_tree(source / "scripts", app / "scripts")
         _copy_tree(source / "disk-agent", root / "opt/smb-disk-agent")
         _copy_tree(source / "systemd", Path(temp_name) / "systemd")
-        _copy_tree(source / "frontend", Path(temp_name) / "frontend")
+        report(60, "Установка готового веб-интерфейса SMB Manager")
+        frontend_dist = Path(temp_name) / "frontend-dist"
+        frontend_dist.mkdir(parents=True, exist_ok=True)
+        _run(run, [
+            "tar", "-xzf", str(frontend_archive),
+            "--no-same-owner", "-C", str(frontend_dist),
+        ])
 
-        report(60, "Сборка веб-интерфейса SMB Manager")
-        frontend = Path(temp_name) / "frontend"
-        _patch_smb_frontend(frontend)
-        target_frontend = root / "tmp/smbkdv-frontend"
-        _copy_tree(frontend, target_frontend)
-        # Validate the target's Node runtime before invoking npm. A SIGTRAP here
-        # is otherwise reported by /bin/sh only as exit status 133.
-        _run(run, ["chroot", str(root), "node", "--version"], env=env)
-        _run(run, ["chroot", str(root), "npm", "--version"], env=env)
-        _run(run, ["chroot", str(root), "node", "-e",
-                   "console.log('Node runtime OK:', process.version, process.arch, process.platform)"], env=env)
-        # Run npm as separate commands so a failing install/build retains its own
-        # stdout/stderr and the installer can display the actual failure.
-        _run(run, ["chroot", str(root), "npm", "--prefix", "/tmp/smbkdv-frontend",
-                   "install", "--no-audit", "--no-fund", "--foreground-scripts",
-                   "--loglevel", "verbose"], env=env)
-        _run(run, ["chroot", str(root), "npm", "--prefix", "/tmp/smbkdv-frontend",
-                   "run", "build", "--", "--base=/smb-manager/"], env=env)
-        dist = root / "tmp/smbkdv-frontend/dist"
-        if not dist.is_dir():
-            raise RuntimeError("SMB Manager frontend build did not create dist/")
-        _copy_tree(dist, app / "frontend")
-        _copy_tree(dist, root / "tmp/smbkdv-dashboard-dist")
-        shutil.rmtree(root / "tmp/smbkdv-frontend", ignore_errors=True)
+        if not (frontend_dist / "index.html").is_file():
+            raise RuntimeError("Prebuilt SMB Manager frontend archive has no index.html")
+        if not (frontend_dist / "assets").is_dir():
+            raise RuntimeError("Prebuilt SMB Manager frontend archive has no assets/")
+
+        app = root / "opt/smb-manager"
+        _copy_tree(frontend_dist, app / "frontend")
+        dashboard_dist = root / "tmp/smbkdv-dashboard-dist"
+        _copy_tree(frontend_dist, dashboard_dist)
 
         report(70, "Установка Python-зависимостей SMB Manager")
         _run(run, ["chroot", str(root), "python3", "-m", "venv", "/opt/smb-manager/venv"])
         _run(run, ["chroot", str(root), "/opt/smb-manager/venv/bin/pip",
-                   "install", "--disable-pip-version-check", "--no-cache-dir",
+                   "install", "--no-index",
+                   "--find-links=/opt/smbkdv-installer/provisioning/offline/python",
+                   "--disable-pip-version-check", "--no-cache-dir",
                    "-r", "/opt/smb-manager/backend/requirements.txt"], env=env)
 
         report(80, "Установка служб systemd и дискового агента")
@@ -300,6 +323,28 @@ def install_native_stack(
             shutil.copy2(source / "disk-agent" / name, root / "etc/systemd/system" / name)
         agent = root / "opt/smb-disk-agent/agent.py"
         agent.chmod(0o755)
+
+        network_agent_dir = root / "opt/smb-network-agent"
+        network_agent_dir.mkdir(parents=True, exist_ok=True)
+        network_agent_target = network_agent_dir / "agent.py"
+        shutil.copy2(network_agent_source, network_agent_target)
+        network_agent_target.chmod(0o755)
+        shutil.copy2(
+            network_agent_unit,
+            root / "etc/systemd/system/smb-network-agent.service",
+        )
+
+        network_config_target = root / "opt/smb-network-config-agent"
+        network_config_target.mkdir(parents=True, exist_ok=True)
+        for name in ("agent.py", "config.py", "transaction.py", "rollback.py"):
+            target = network_config_target / name
+            shutil.copy2(network_config_source / name, target)
+            if name in {"agent.py", "rollback.py"}:
+                target.chmod(0o755)
+
+        for name, source_unit in network_config_units.items():
+            shutil.copy2(source_unit, root / "etc/systemd/system" / name)
+
         (root / "opt/smb-manager/scripts/prepare-host.py").chmod(0o755)
 
     report(86, "Настройка панели управления и пароля администратора")
@@ -328,13 +373,25 @@ def install_native_stack(
     shutil.copy2(dashboard_unit, root / "etc/systemd/system/smbkdv-dashboard.service")
     (dashboard / "server.py").chmod(0o755)
 
+    # Allow SSH password login for the installer-created user, never root.
+    ssh_config = root / "etc/ssh/sshd_config.d/20-smbkdv-password-auth.conf"
+    ssh_config.parent.mkdir(parents=True, exist_ok=True)
+    ssh_config.write_text(
+        "PasswordAuthentication yes\n"
+        "KbdInteractiveAuthentication no\n"
+        "PermitRootLogin no\n",
+        encoding="utf-8",
+    )
+
     report(91, "Включение системных служб")
     _run(run, ["systemctl", f"--root={root}", "enable",
-               "ssh.service", "systemd-networkd.service",
-               "systemd-networkd-wait-online.service",
+               "ssh.service", "systemd-networkd.service", "systemd-resolved.service",
                "smb-disk-mount-root.service", "smb-disk-agent.service",
                "smb-manager-prepare.service", "smbd.service", "nmbd.service",
-               "smb-manager.service", "smbkdv-dashboard.service", "docker.service"])
+               "smb-manager.service", "smbkdv-dashboard.service",
+               "smb-network-agent.service",
+               "smb-network-config-agent.service",
+               "smb-network-config-rollback.timer"])
     report(96, "Проверка установленной конфигурации")
     # Keep the generated token private and do not print it to installer logs.
     if env_file.stat().st_mode & 0o077:

@@ -26,3 +26,5 @@ debian-archive-keyring
 dosfstools
 e2fsprogs
 parted
+nano
+feh

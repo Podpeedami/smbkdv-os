@@ -136,6 +136,43 @@ class DiskGuardTests(unittest.TestCase):
             _root_disk_paths(fake_run)
 
 
+    def test_ventoy_mapper_resolves_when_dev_mapper_node_is_missing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "class" / "block"
+            devices = Path(temp) / "devices" / "pci" / "block" / "sdb"
+            dm = root / "dm-0"
+            (dm / "dm").mkdir(parents=True)
+            (dm / "dm" / "name").write_text("ventoy\n")
+            (dm / "slaves" / "sdb1").parent.mkdir(parents=True)
+            (dm / "slaves" / "sdb1").touch()
+
+            (devices / "sdb1").mkdir(parents=True)
+            (devices / "sdb1" / "partition").write_text("1")
+            (root / "sdb1").symlink_to(
+                devices / "sdb1", target_is_directory=True
+            )
+            (root / "sdb").symlink_to(
+                devices, target_is_directory=True
+            )
+
+            def fake_run(*args):
+                if args[:2] == ("findmnt", "--noheadings"):
+                    if args[-1] == "/":
+                        return "overlay"
+                    if args[-1] == "/run/live/medium":
+                        return "/dev/mapper/ventoy"
+                    raise subprocess.CalledProcessError(1, args)
+                if args[0] == "lsblk" and "--inverse" in args:
+                    raise subprocess.CalledProcessError(
+                        32, args, stderr="lsblk inverse failed"
+                    )
+                raise AssertionError(args)
+
+            self.assertEqual(
+                _root_disk_paths(fake_run, sysfs_root=str(root)),
+                {"/dev/sdb"},
+            )
+
     def test_ventoy_mapper_falls_back_to_sysfs_physical_disk(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "class" / "block"

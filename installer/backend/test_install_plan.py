@@ -69,6 +69,62 @@ class InstallPlanTests(unittest.TestCase):
         plan = build_plan("/dev/sda", self.config())
         self.assertEqual(plan.disk_path, "/dev/sda")
         self.assertIn("linux-image-amd64", plan.packages)
+        self.assertNotIn("docker", plan.services)
+        self.assertFalse(any("docker" in package for package in plan.packages))
+
+
+    def test_accepts_valid_static_network(self):
+        config = self.config(
+            network_mode="static",
+            network_address="192.168.1.177/24",
+            network_gateway="192.168.1.1",
+            network_dns="1.1.1.1, 8.8.8.8",
+        )
+        validate_config(config)
+
+    def test_rejects_static_gateway_outside_subnet(self):
+        config = self.config(
+            network_mode="static",
+            network_address="192.168.1.177/24",
+            network_gateway="192.168.2.1",
+            network_dns="1.1.1.1",
+        )
+        with self.assertRaisesRegex(InstallPlanError, "static network"):
+            validate_config(config)
+
+    def test_rejects_invalid_static_dns(self):
+        config = self.config(
+            network_mode="static",
+            network_address="192.168.1.177/24",
+            network_gateway="192.168.1.1",
+            network_dns="not-an-ip",
+        )
+        with self.assertRaisesRegex(InstallPlanError, "static network"):
+            validate_config(config)
+
+    def test_accepts_dhcp_without_physical_interface(self):
+        validate_config(self.config(network_interface="", network_mode="dhcp"))
+
+    def test_rejects_static_network_without_interface(self):
+        config = self.config(
+            network_interface="",
+            network_mode="static",
+            network_address="192.168.1.177/24",
+            network_gateway="192.168.1.1",
+            network_dns="1.1.1.1",
+        )
+        with self.assertRaisesRegex(InstallPlanError, "requires a selected"):
+            validate_config(config)
+
+    def test_rejects_unsafe_interface_names(self):
+        for name in ("eth*", "eth0 extra", "../eth0", "eth0\\nX", "a" * 16):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(InstallPlanError, "interface name"):
+                    validate_config(self.config(network_interface=name))
+
+    def test_rejects_unknown_network_mode(self):
+        with self.assertRaisesRegex(InstallPlanError, "network mode"):
+            validate_config(self.config(network_mode="manual"))
 
 
 if __name__ == "__main__":

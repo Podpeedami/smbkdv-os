@@ -6,6 +6,7 @@ on:
     branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight, feature/nas-web-dashboard-v2, fix/complete-debian13-provisioning, feature/native-smb-manager-systemd]
     paths:
       - "installer/**"
+      - "vendor/**"
       - "scripts/**"
       - "systemd/**"
       - "web/**"
@@ -14,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "installer/**"
+      - "vendor/**"
       - "scripts/**"
       - "systemd/**"
       - "web/**"
@@ -39,14 +41,12 @@ jobs:
       - name: Compile installer Python modules
         run: |
           python3 -m py_compile installer/gui/*.py installer/backend/*.py web/*.py
-      - name: Validate pinned native SMB Manager source
+      - name: Validate vendored native SMB Manager source
         run: |
-          set -Eeuo pipefail
-          tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
-          curl -fsSL "https://codeload.github.com/Podpeedami/smb-managerKDV/tar.gz/c987bddefe235852df768995b024d2b6eddbc4d9" | tar -xz --strip-components=1 -C "$tmp"
-          python3 -m py_compile "$tmp/backend/app/main.py" "$tmp/disk-agent/agent.py"
-          bash -n "$tmp/backend/entrypoint.sh"
+          test -f vendor/smb-manager/backend/app/main.py
+          test -f vendor/smb-manager/disk-agent/agent.py
+          python3 -m py_compile vendor/smb-manager/backend/app/main.py vendor/smb-manager/disk-agent/agent.py
+          bash -n vendor/smb-manager/backend/entrypoint.sh
       - name: Test GTK installer disk inventory
         run: |
           python3 -m unittest discover -s installer/gui -p 'test_*.py'
@@ -60,7 +60,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           docker rm -f smbdkv-live-build >/dev/null 2>&1 || true
-          mkdir -p "$GITHUB_WORKSPACE/dist"
           docker run --name smbdkv-live-build --privileged \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
@@ -68,22 +67,21 @@ jobs:
             bash -lc '
               set -e
               apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl live-build xorriso python3
+              DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl live-build xorriso python3 nodejs npm
               chmod +x installer/build-live-iso.sh
-              installer/build-live-iso.sh
+              BUILD_DIR=/workspace/.live-build-ci OUT_DIR=/workspace/dist-ci installer/build-live-iso.sh
             '
-          docker cp smbdkv-live-build:/workspace/dist/smbkdv-os-debian13-amd64.iso "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
           docker rm smbdkv-live-build
-          test -s "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
-          sha256sum "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso" > "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso.sha256"
-          cat "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso.sha256"
-          ls -lh "$GITHUB_WORKSPACE/dist/smbkdv-os-debian13-amd64.iso"
+          test -s "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"
+          sha256sum "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso" > "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
+          cat "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
+          ls -lh "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:
           name: smbdkv-os-debian13-amd64
           path: |
-            dist/smbkdv-os-debian13-amd64.iso
-            dist/smbkdv-os-debian13-amd64.iso.sha256
+            dist-ci/smbkdv-os-debian13-amd64.iso
+            dist-ci/smbkdv-os-debian13-amd64.iso.sha256
           if-no-files-found: error
           retention-days: 14

@@ -13,12 +13,13 @@ import subprocess
 import json
 import socket
 import threading
+import re
 from pathlib import Path
 
 try:
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk, GLib
+    from gi.repository import Gtk, GLib, GdkPixbuf
 except (ImportError, ValueError) as exc:
     raise SystemExit(
         "GTK 3 introspection bindings are required. "
@@ -30,6 +31,9 @@ from disk_inventory import Disk, inventory
 BACKEND_DIR = Path(__file__).resolve().parent / "backend"
 sys.path.insert(0, str(BACKEND_DIR))
 from install_plan import InstallConfig, InstallPlanError, build_plan, validate_password
+
+from network_discovery import discover_network_interfaces
+
 
 PREFLIGHT_SOCKET = "/run/smbkdv-installer/installer.sock"
 INSTALL_SOCKET = "/run/smbkdv-installer/install.sock"
@@ -88,6 +92,11 @@ def request_install(disk: Disk, config: InstallConfig, confirmation: str, progre
             "locale": config.locale,
             "keyboard": config.keyboard,
             "boot_mode": config.boot_mode,
+            "network_interface": config.network_interface,
+            "network_mode": config.network_mode,
+            "network_address": config.network_address,
+            "network_gateway": config.network_gateway,
+            "network_dns": config.network_dns,
         },
     }
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
@@ -132,10 +141,32 @@ class InstallerWindow(Gtk.Window):
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         self.add(root)
 
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        logo_path = Path(__file__).resolve().parent / "logo-glossy.png"
+
+        if logo_path.is_file():
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                str(logo_path), 220, 147, True
+            )
+            logo = Gtk.Image.new_from_pixbuf(pixbuf)
+            logo.set_valign(Gtk.Align.CENTER)
+            header.pack_start(logo, False, False, 0)
+
+        brand = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        brand.set_valign(Gtk.Align.CENTER)
+
         title = Gtk.Label()
-        title.set_markup("<span size='xx-large' weight='bold'>Install SMBKDV OS</span>")
+        title.set_markup("<span size='xx-large' weight='bold'>SMBKDV OS</span>")
         title.set_xalign(0)
-        root.pack_start(title, False, False, 0)
+        brand.pack_start(title, False, False, 0)
+
+        tagline = Gtk.Label(label="Ваш домашний сервер")
+        tagline.set_xalign(0)
+        tagline.get_style_context().add_class("dim-label")
+        brand.pack_start(tagline, False, False, 0)
+
+        header.pack_start(brand, False, False, 0)
+        root.pack_start(header, False, False, 0)
 
         subtitle = Gtk.Label(label="Choose the disk on which Debian and SMBKDV OS will be installed.")
         subtitle.set_xalign(0)
@@ -305,7 +336,10 @@ class InstallerWindow(Gtk.Window):
         grid.set_margin_bottom(8)
         grid.set_margin_start(8)
         grid.set_margin_end(8)
-        dialog.get_content_area().pack_start(grid, True, True, 0)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroller.add(grid)
+        dialog.get_content_area().pack_start(scroller, True, True, 0)
 
         def add_entry(row: int, label: str, value: str = "", secret: bool = False):
             caption = Gtk.Label(label=label)
@@ -342,16 +376,59 @@ class InstallerWindow(Gtk.Window):
         grid.attach(keyboard_label, 0, 6, 1, 1)
         grid.attach(keyboard, 1, 6, 1, 1)
 
+        network_label = Gtk.Label(label="Network configuration")
+        network_label.set_xalign(0)
+        network_mode = Gtk.ComboBoxText()
+        network_mode.append("dhcp", "Automatic (DHCP)")
+        network_mode.append("static", "Manual (Static IPv4)")
+        network_mode.set_active_id("dhcp")
+        grid.attach(network_label, 0, 7, 1, 1)
+        grid.attach(network_mode, 1, 7, 1, 1)
+
+        interface_label = Gtk.Label(label="Ethernet interface")
+        interface_label.set_xalign(0)
+        network_interface = Gtk.ComboBoxText()
+        interfaces = discover_network_interfaces()
+        for name in interfaces:
+            network_interface.append(name, name)
+        if interfaces:
+            network_interface.set_active_id(interfaces[0])
+        else:
+            interface_label.set_text(
+                "Ethernet interface (not detected — install without network)"
+            )
+        grid.attach(interface_label, 0, 8, 1, 1)
+        grid.attach(network_interface, 1, 8, 1, 1)
+
+        address = add_entry(9, "IPv4 address / prefix", "192.168.1.177/24")
+        gateway = add_entry(10, "Gateway", "192.168.1.1")
+        dns = add_entry(11, "DNS servers (comma separated)", "1.1.1.1, 8.8.8.8")
+
+        static_widgets = [
+            grid.get_child_at(0, 9), address,
+            grid.get_child_at(0, 10), gateway,
+            grid.get_child_at(0, 11), dns,
+        ]
+
+        def update_network_fields(*_args):
+            visible = network_mode.get_active_id() == "static"
+            for widget in static_widgets:
+                widget.set_visible(visible)
+
+        network_mode.connect("changed", update_network_fields)
+        update_network_fields()
+
         mode = "uefi" if Path("/sys/firmware/efi").is_dir() else "bios"
         mode_label = Gtk.Label(label=f"Boot mode: {mode.upper()} (detected automatically)")
         mode_label.set_xalign(0)
-        grid.attach(mode_label, 0, 7, 2, 1)
+        grid.attach(mode_label, 0, 12, 2, 1)
         notice = Gtk.Label(label="The selected system disk will be erased. All other disks are excluded.")
         notice.set_xalign(0)
         notice.set_line_wrap(True)
-        grid.attach(notice, 0, 8, 2, 1)
+        grid.attach(notice, 0, 13, 2, 1)
 
         dialog.show_all()
+        update_network_fields()
         response = dialog.run()
         if response != Gtk.ResponseType.ACCEPT:
             dialog.destroy()
@@ -374,6 +451,11 @@ class InstallerWindow(Gtk.Window):
                 locale=locale.get_active_id() or "en_US.UTF-8",
                 keyboard=keyboard.get_active_id() or "us",
                 boot_mode=mode,
+                network_interface=network_interface.get_active_id() or "",
+                network_mode=network_mode.get_active_id() or "dhcp",
+                network_address=address.get_text().strip(),
+                network_gateway=gateway.get_text().strip(),
+                network_dns=dns.get_text().strip(),
             )
             plan = build_plan(disk.path, config)
             request_disk_preflight(disk)

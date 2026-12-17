@@ -26,6 +26,11 @@ class InstallerExecutorTests(unittest.TestCase):
                 "locale": "en_US.UTF-8",
                 "keyboard": "us",
                 "boot_mode": "uefi",
+                "network_interface": "ens18",
+                "network_mode": "dhcp",
+                "network_address": "",
+                "network_gateway": "",
+                "network_dns": "",
             },
         }
 

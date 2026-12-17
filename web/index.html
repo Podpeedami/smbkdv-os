@@ -48,7 +48,33 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <body>
 <div class="layout">
 <aside class="side"><div class="brand">SMB<span>KDV</span> OS</div><nav class="nav">
-<button class="active" data-view="overview">◈ Обзор</button><small>SMB Manager</small><button data-view="smb-dashboard">◈ Управление SMB</button><button data-view="smb-storages">▤ Хранилища</button><button data-view="smb-disks">▧ Физические диски</button><button data-view="smb-shares">▣ SMB-папки</button><button data-view="smb-users">♙ Пользователи</button><button data-view="smb-groups">♟ Группы</button><button data-view="smb-files">▤ Файловый менеджер</button><small>Система</small><button data-view="services">⚙ Службы</button><button data-view="network">⌁ Сеть</button><button data-view="updates">↻ Обновления</button><button data-view="logs">≡ Журналы</button>
+<small>Система</small>
+<button class="active" data-view="overview">◈ Workbench</button>
+<button data-view="date-time">◷ Дата и время</button>
+<button data-view="notifications">♧ Уведомления</button>
+<button data-view="power">⏻ Управление энергопотреблением</button>
+<button data-view="monitoring">▥ Мониторинг</button>
+<button data-view="scheduled-jobs">◷ Запланированные задания</button>
+<button data-view="certificates">◇ Сертификаты</button>
+<button data-view="updates">↻ Управление обновлениями</button>
+<button data-view="plugins">▦ Плагины</button>
+<button data-view="kernel">⌘ Ядро</button>
+<button data-view="omv-extras">▧ omv-extras</button>
+<small>Сеть</small>
+<button data-view="network">⌁ Обзор и настройка сети</button>
+<small>Хранилище</small>
+<button data-view="smb-storages">▤ Хранилища</button>
+<button data-view="smb-disks">▧ Физические диски</button>
+<small>Сервисы</small>
+<button data-view="smb-dashboard">◈ Управление SMB</button>
+<button data-view="services">⚙ Службы</button>
+<button data-view="smb-shares">▣ SMB-папки</button>
+<button data-view="smb-files">▤ Файловый менеджер</button>
+<small>Пользователи</small>
+<button data-view="smb-users">♙ Пользователи</button>
+<button data-view="smb-groups">♟ Группы</button>
+<small>Диагностика</small>
+<button data-view="logs">≡ Журналы системы</button>
 </nav></aside>
 <main>
 <header class="top"><div><div class="eyebrow">Панель управления сервером</div><div class="title" id="hostname">SMBKDV OS</div><div class="sub" id="os">Подключение к серверу…</div></div><div class="pill" id="updated">Ожидание данных</div></header>
@@ -156,9 +182,25 @@ async function loadView(view){
  $("overviewContent").classList.toggle("hidden",view!=="overview");
  $("adminview").classList.toggle("hidden",view==="overview");
  navButtons.forEach(b=>b.classList.toggle("active",b.dataset.view===view));
- const titles={storage:"Диски и хранилища",shares:"Общие папки SMB",users:"Пользователи SMB",groups:"Группы SMB",services:"Системные службы",network:"Сеть",updates:"Обновления Debian",logs:"Системный журнал"};
+ const titles={storage:"Диски и хранилища",shares:"Общие папки SMB",users:"Пользователи SMB",groups:"Группы SMB",services:"Системные службы",network:"Сеть",updates:"Управление обновлениями",logs:"Журналы системы","date-time":"Дата и время",notifications:"Уведомления",power:"Управление энергопотреблением",monitoring:"Мониторинг","scheduled-jobs":"Запланированные задания",certificates:"Сертификаты",plugins:"Плагины",kernel:"Ядро","omv-extras":"omv-extras"};
  $("viewTitle").textContent=titles[view]||"Управление";
  $("viewBody").innerHTML='<div class="empty">Загрузка…</div>';
+ const plannedPages={
+  "date-time":["Дата и время","Настройка часового пояса, синхронизации NTP и системных часов будет добавлена отдельным безопасным модулем."],
+  "notifications":["Уведомления","Здесь появятся системные уведомления о состоянии дисков, служб, обновлений и резервных задач."],
+  "power":["Управление энергопотреблением","Управление режимами питания, перезагрузкой и выключением будет добавлено после реализации серверной проверки прав и подтверждений."],
+  "monitoring":["Мониторинг","Текущие показатели доступны на странице Workbench. Исторические графики, сбор метрик и пороговые уведомления пока не реализованы."],
+  "scheduled-jobs":["Запланированные задания","Планировщик задач и управление расписанием пока не реализованы."],
+  "certificates":["Сертификаты","Управление TLS-сертификатами и автоматическим продлением пока не реализовано."],
+  "plugins":["Плагины","Менеджер расширений пока не реализован. Установка стороннего кода из панели сейчас недоступна."],
+  "kernel":["Ядро","Просмотр версии ядра доступен в системной информации. Управление пакетами ядра и выбор загрузочного ядра пока не реализованы."],
+  "omv-extras":["omv-extras","SMBKDV OS не использует репозитории и пакетную систему OpenMediaVault. Раздел оставлен как ориентир структуры; интеграция omv-extras не планируется без отдельного решения."]
+ };
+ if(plannedPages[view]){
+  const page=plannedPages[view];
+  $("viewBody").innerHTML='<div class="card" style="background:var(--panel2);margin-top:12px"><h3>'+esc(page[0])+'</h3><p>'+esc(page[1])+'</p><p class="hint">Раздел отображается в меню, но его функции ещё не подключены.</p></div>';
+  return;
+ }
  try{
   if(view==="shares"){
    const [shares,storages,users,groups]=await Promise.all([api("/api/shares"),api("/api/storages"),api("/api/users"),api("/api/groups")]);

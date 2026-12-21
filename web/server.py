@@ -314,7 +314,7 @@ def network_config_request(agent_path: str, data: dict) -> tuple[int, dict]:
 
 
 UPDATER_SOCKET = "/run/smbkdv-updater/updater.sock"
-UPDATER_ACTIONS = {"status", "check", "prepare", "install"}
+UPDATER_ACTIONS = {"status", "check", "prepare", "install", "job_status"}
 
 
 def updater_socket_request(data: dict) -> tuple[int, dict]:
@@ -326,12 +326,20 @@ def updater_socket_request(data: dict) -> tuple[int, dict]:
     if not isinstance(action, str) or action not in UPDATER_ACTIONS:
         return 400, {"error": "unsupported_action"}
 
-    expected_fields = (
-        {"action", "plan_id", "confirm_version"}
-        if action == "install" else {"action"}
-    )
+    expected_fields = {
+        "status": {"action"},
+        "check": {"action"},
+        "prepare": {"action"},
+        "install": {"action", "plan_id", "confirm_version"},
+        "job_status": {"action", "job_id"},
+    }[action]
     if set(data) != expected_fields:
         return 400, {"error": "invalid_request_fields"}
+
+    if action == "job_status":
+        job_id = data.get("job_id")
+        if not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{32}", job_id):
+            return 400, {"error": "invalid_job_id"}
 
     if action == "install":
         plan_id = data.get("plan_id")
@@ -345,7 +353,7 @@ def updater_socket_request(data: dict) -> tuple[int, dict]:
     if len(payload) > 8192:
         return 400, {"error": "request_too_large"}
 
-    timeout = 300.0 if action in {"prepare", "install"} else 10.0
+    timeout = 300.0 if action == "prepare" else 10.0
     sock = None
     try:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

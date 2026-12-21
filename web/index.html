@@ -634,13 +634,39 @@ $("viewBody").addEventListener("click",async e=>{
     const version=prompt("Для подтверждения установки введи версию точно: "+plan.latest_version);
     if(version===null)return;
     if(version.trim()!==plan.latest_version)throw Error("Введённая версия не совпадает. Установка отменена.");
-    const result=await otaApi("install",{plan_id:plan.plan_id,confirm_version:version.trim()});
-    if(!result.ok||result.phase!=="installed")throw Error(result.error||result.message||"Установка не завершена");
-    clearOtaPlan();
-    window.__SMBKDV_OTA_CHECK__=null;
-    await loadOtaPanel(null);
-    const resultBox=$("otaResult");
-    if(resultBox)resultBox.textContent="Обновление "+result.version+" установлено. Проверки служб пройдены. Службы: "+(result.services||[]).join(", ");
+    const queued=await otaApi("install",{plan_id:plan.plan_id,confirm_version:version.trim()});
+    if(!queued.ok||queued.phase!=="queued"||!/^[0-9a-f]{32}$/.test(queued.job_id||"")){
+     throw Error(queued.error||queued.message||"Не удалось запустить фоновую установку");
+    }
+    const jobId=queued.job_id;
+    localStorage.setItem("smbkdv-ota-job-id",jobId);
+    let job=queued;
+    const deadline=Date.now()+15*60*1000;
+    while(Date.now()<deadline){
+     if(status)status.textContent=(job.message||"Установка выполняется")+" ("+(Number(job.progress)||0)+"%)";
+     try{
+      job=await otaApi("job_status",{job_id:jobId});
+     }catch(networkError){
+      // The dashboard may restart while its files are being replaced.
+      await new Promise(resolve=>setTimeout(resolve,2500));
+      continue;
+     }
+     if(job.status==="succeeded"){
+      localStorage.removeItem("smbkdv-ota-job-id");
+      clearOtaPlan();
+      window.__SMBKDV_OTA_CHECK__=null;
+      await loadOtaPanel(null);
+      const resultBox=$("otaResult");
+      if(resultBox)resultBox.textContent="Обновление "+(job.version||plan.latest_version)+" установлено. Проверки служб пройдены.";
+      return;
+     }
+     if(job.status==="failed"){
+      localStorage.removeItem("smbkdv-ota-job-id");
+      throw Error(job.error||job.message||"Установка завершилась ошибкой. Предыдущие файлы восстановлены, если rollback прошёл успешно.");
+     }
+     await new Promise(resolve=>setTimeout(resolve,1200));
+    }
+    throw Error("Установка продолжает выполняться в фоне. ID задачи: "+jobId+". Открой раздел обновлений позже для проверки результата.");
    }
   }catch(x){
    if(status)status.textContent="Ошибка: "+x.message;

@@ -391,6 +391,24 @@ async function loadOtaPanel(aptUpdates){
   (check?'<div class="hint">'+esc(check.message||(check.phase==="up_to_date"?"Установлена последняя версия.":check.phase==="version_unknown"?"Версия ОС неизвестна.":"Доступно обновление."))+'</div>':'')+
   (plan?'<div class="hint"><strong>Подготовлено к установке: '+esc(plan.latest_version)+'</strong><br>Подпись релиза и архив проверены. План действует до '+esc(new Date(plan.expires_at*1000).toLocaleString())+' и может быть использован один раз.<br>Компоненты: '+components.map(esc).join(", ")+'</div>':'')+
   '<div id="otaResult" class="hint" aria-live="polite"></div>';
+ const savedJobId=localStorage.getItem("smbkdv-ota-job-id");
+ if(savedJobId&&/^[0-9a-f]{32}$/.test(savedJobId)){
+  const resultBox=$("otaResult");
+  try{
+   const job=await otaApi("job_status",{job_id:savedJobId});
+   if(job.status==="queued"||job.status==="running"){
+    if(resultBox)resultBox.textContent=(job.message||"Установка выполняется")+" ("+(Number(job.progress)||0)+"%). ID задачи: "+savedJobId;
+   }else if(job.status==="succeeded"){
+    localStorage.removeItem("smbkdv-ota-job-id");
+    if(resultBox)resultBox.textContent="Фоновое обновление успешно завершено.";
+   }else if(job.status==="failed"){
+    localStorage.removeItem("smbkdv-ota-job-id");
+    if(resultBox)resultBox.textContent="Ошибка фонового обновления: "+(job.error||job.message||"неизвестная ошибка");
+   }
+  }catch(error){
+   if(resultBox)resultBox.textContent="Не удалось получить состояние фонового обновления: "+error.message;
+  }
+ }
 }
 async function loadView(view){
  currentView=view;

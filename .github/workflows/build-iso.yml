@@ -101,10 +101,12 @@ jobs:
               apt-get --download-only install -y \
                 linux-image-amd64 systemd systemd-sysv sudo openssh-server \
                 ca-certificates curl gnupg locales keyboard-configuration tzdata \
-                grub-common grub-pc grub-efi-amd64 shim-signed nano acl gdisk \
-                e2fsprogs iproute2 parted python3 \
+                grub-common nano acl gdisk e2fsprogs iproute2 parted python3 \
                 python3-venv samba samba-common-bin smbclient util-linux \
                 openssl libcrypt1 systemd-resolved
+              # BIOS and UEFI GRUB packages conflict; download their closures separately.
+              apt-get --download-only install -y grub-pc
+              apt-get --download-only install -y grub-efi-amd64 shim-signed
 
               find /var/cache/apt/archives -maxdepth 1 -type f -name "*.deb" \
                 -exec cp -n {} /tmp/smbkdv-offline-payload/debian/ \;

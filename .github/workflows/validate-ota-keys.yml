@@ -1,0 +1,73 @@
+name: Validate OTA Signing Keys
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-keys:
+    name: Validate Ed25519 key pair
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate signing key pair
+        env:
+          OTA_SIGNING_PRIVATE_KEY: ${{ secrets.OTA_SIGNING_PRIVATE_KEY }}
+          OTA_PUBLIC_KEY_PEM: ${{ vars.OTA_PUBLIC_KEY_PEM }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -n "$OTA_SIGNING_PRIVATE_KEY" || {
+            echo "FAIL: private key secret is empty"
+            exit 1
+          }
+
+          test -n "$OTA_PUBLIC_KEY_PEM" || {
+            echo "FAIL: public key variable is empty"
+            exit 1
+          }
+
+          WORK_DIR="$(mktemp -d "$RUNNER_TEMP/ota-key-check.XXXXXX")"
+
+          cleanup() {
+            rm -rf "$WORK_DIR"
+          }
+          trap cleanup EXIT
+
+          PRIVATE_KEY="$WORK_DIR/private.pem"
+          PUBLIC_KEY="$WORK_DIR/public.pem"
+          DERIVED_PUBLIC="$WORK_DIR/derived.der"
+          SUPPLIED_PUBLIC="$WORK_DIR/supplied.der"
+
+          printf '%s\n' "$OTA_SIGNING_PRIVATE_KEY" > "$PRIVATE_KEY"
+          printf '%s\n' "$OTA_PUBLIC_KEY_PEM" > "$PUBLIC_KEY"
+
+          if ! openssl pkey -in "$PRIVATE_KEY" -text -noout 2>/dev/null |
+               grep -q 'ED25519 Private-Key:'; then
+            echo "FAIL: invalid Ed25519 private key"
+            exit 1
+          fi
+
+          if ! openssl pkey -pubin -in "$PUBLIC_KEY" \
+               -text_pub -noout 2>/dev/null |
+               grep -q 'ED25519 Public-Key:'; then
+            echo "FAIL: invalid Ed25519 public key"
+            exit 1
+          fi
+
+          openssl pkey -in "$PRIVATE_KEY" \
+            -pubout -outform DER -out "$DERIVED_PUBLIC"
+
+          openssl pkey -pubin -in "$PUBLIC_KEY" \
+            -outform DER -out "$SUPPLIED_PUBLIC"
+
+          if ! cmp -s "$DERIVED_PUBLIC" "$SUPPLIED_PUBLIC"; then
+            echo "FAIL: private key does not match public key"
+            exit 1
+          fi
+
+          echo "OK: OTA Ed25519 signing keys MATCH"

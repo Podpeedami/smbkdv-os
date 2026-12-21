@@ -605,9 +605,24 @@ class CpuTemperatureTests(unittest.TestCase):
         self.assertEqual(result["reason"], "invalid_reading")
 
     def test_reports_missing_sensor(self):
-        result = module.cpu_temperature_status(self.base)
+        with patch.object(module, "virtualization_type", return_value=None):
+            result = module.cpu_temperature_status(self.base)
         self.assertIsNone(result["celsius"])
         self.assertEqual(result["reason"], "not_found")
+
+    def test_reports_virtual_machine_when_sensor_is_missing(self):
+        with patch.object(module, "virtualization_type", return_value="kvm"):
+            result = module.cpu_temperature_status(self.base)
+        self.assertIsNone(result["celsius"])
+        self.assertIsNone(result["source"])
+        self.assertEqual(result["reason"], "virtual_machine")
+
+    def test_real_sensor_takes_precedence_in_virtual_machine(self):
+        self.sensor("coretemp", 42000, "Package id 0")
+        with patch.object(module, "virtualization_type", return_value="kvm"):
+            result = module.cpu_temperature_status(self.base)
+        self.assertEqual(result["celsius"], 42.0)
+        self.assertEqual(result["source"], "coretemp")
 
 
 if __name__ == "__main__":

@@ -69,6 +69,41 @@ def cpu_status() -> dict:
 
 
 
+def virtualization_type() -> str | None:
+    """Return the VM type when the system is running inside a virtual machine."""
+    try:
+        result = subprocess.run(
+            ["systemd-detect-virt", "--vm"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=1,
+            check=False,
+        )
+        detected = result.stdout.strip().lower()
+        if result.returncode == 0 and detected and detected != "none":
+            return detected
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    try:
+        detected = Path("/sys/hypervisor/type").read_text().strip().lower()
+        if detected:
+            return detected
+    except OSError:
+        pass
+
+    try:
+        cpuinfo = Path("/proc/cpuinfo").read_text(errors="replace")
+        if re.search(r"^flags\s*:.*\bhypervisor\b", cpuinfo, re.MULTILINE):
+            return "unknown"
+    except OSError:
+        pass
+
+    return None
+
+
 def cpu_temperature_status(base: Path | None = None) -> dict:
     """Read a plausible CPU package temperature from supported hwmon sensors."""
     base = base or Path("/sys/class/hwmon")
@@ -116,6 +151,9 @@ def cpu_temperature_status(base: Path | None = None) -> dict:
             "source": invalid_source,
             "reason": "invalid_reading",
         }
+
+    if virtualization_type():
+        return {"celsius": None, "source": None, "reason": "virtual_machine"}
 
     return {"celsius": None, "source": None, "reason": "not_found"}
 

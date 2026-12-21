@@ -1013,7 +1013,10 @@ def start_install_job(
         if state_dir.is_symlink():
             raise UpdateError("Updater state directory is unsafe")
         state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if jobs_dir.is_symlink():
+            raise UpdateError("Update jobs directory is unsafe")
         jobs_dir.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(jobs_dir, 0o700)
         with _JOB_LOCK:
             for path in jobs_dir.iterdir():
                 if path.is_symlink() or not path.is_dir():

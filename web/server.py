@@ -826,6 +826,64 @@ def handle_system_action(handler: BaseHTTPRequestHandler) -> bool:
     return True
 
 
+def handle_power_action(handler: BaseHTTPRequestHandler) -> bool:
+    """Run one of the two explicitly allowed host power actions."""
+    if urlparse(handler.path).path != "/api/actions/power":
+        return False
+
+    expected = os.environ.get("ADMIN_TOKEN", "")
+    supplied = handler.headers.get("X-Admin-Token", "")
+    if not expected or not hmac.compare_digest(supplied, expected):
+        handler.send_bytes(401, "application/json; charset=utf-8", b'{"error":"unauthorized"}')
+        return True
+
+    try:
+        length = int(handler.headers.get("Content-Length", "0"))
+        if length < 1 or length > 1024:
+            raise ValueError("invalid body length")
+        data = json.loads(handler.rfile.read(length))
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid JSON body"}')
+        return True
+
+    if not isinstance(data, dict) or set(data) != {"action", "confirm"}:
+        handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid request"}')
+        return True
+
+    commands = {
+        "reboot": ["/usr/bin/systemctl", "reboot"],
+        "poweroff": ["/usr/bin/systemctl", "poweroff"],
+    }
+    action = data.get("action")
+    if not isinstance(action, str) or action not in commands:
+        handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"invalid action"}')
+        return True
+    if data.get("confirm") != action:
+        handler.send_bytes(400, "application/json; charset=utf-8", b'{"error":"confirmation mismatch"}')
+        return True
+
+    try:
+        result = subprocess.run(
+            commands[action],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=15, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        handler.send_bytes(503, "application/json; charset=utf-8", b'{"error":"power action execution failed"}')
+        return True
+
+    if result.returncode != 0:
+        message = (result.stderr or result.stdout or "power action failed")[-2000:]
+        handler.send_bytes(409, "application/json; charset=utf-8", json.dumps({"error": message}).encode("utf-8"))
+        return True
+
+    handler.send_bytes(
+        202, "application/json; charset=utf-8",
+        json.dumps({"ok": True, "action": action, "accepted": True}).encode("utf-8"),
+    )
+    return True
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SMBKDV-Dashboard/0.1"
     sys_version = ""
@@ -846,6 +904,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if handle_login(self):
+            return
+        if handle_power_action(self):
             return
         if handle_system_action(self):
             return

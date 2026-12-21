@@ -56,6 +56,78 @@ class DashboardTests(unittest.TestCase):
 
         self.assertFalse(module.handle_system_action(Handler()))
 
+    def test_power_action_requires_admin_token(self):
+        raw = b'{"action":"reboot","confirm":"reboot"}'
+        class Handler:
+            path = "/api/actions/power"
+            headers = {"Content-Length": str(len(raw))}
+            rfile = io.BytesIO(raw)
+            response = None
+            def send_bytes(self, status, content_type, body):
+                self.response = (status, content_type, body)
+        handler = Handler()
+        with (patch.dict(module.os.environ, {"ADMIN_TOKEN": "secret"}),
+              patch.object(module.subprocess, "run") as run):
+            self.assertTrue(module.handle_power_action(handler))
+        self.assertEqual(handler.response[0], 401)
+        run.assert_not_called()
+
+    def test_power_action_runs_only_allowlisted_commands(self):
+        for action, expected_command in (
+            ("reboot", ["/usr/bin/systemctl", "reboot"]),
+            ("poweroff", ["/usr/bin/systemctl", "poweroff"]),
+        ):
+            raw = json.dumps({"action": action, "confirm": action}).encode("utf-8")
+            class Handler:
+                path = "/api/actions/power"
+                headers = {"X-Admin-Token": "secret", "Content-Length": str(len(raw))}
+                rfile = io.BytesIO(raw)
+                response = None
+                def send_bytes(self, status, content_type, body):
+                    self.response = (status, content_type, body)
+            handler = Handler()
+            with (patch.dict(module.os.environ, {"ADMIN_TOKEN": "secret"}),
+                  patch.object(
+                      module.subprocess, "run",
+                      return_value=subprocess.CompletedProcess(expected_command, 0, "", ""),
+                  ) as run):
+                self.assertTrue(module.handle_power_action(handler))
+            run.assert_called_once_with(
+                expected_command, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=15, check=False,
+            )
+            self.assertEqual(handler.response[0], 202)
+            self.assertEqual(json.loads(handler.response[2]), {
+                "ok": True, "action": action, "accepted": True,
+            })
+
+    def test_power_action_rejects_invalid_confirmation_and_extra_fields(self):
+        invalid_payloads = [
+            {"action": "reboot", "confirm": "poweroff"},
+            {"action": "poweroff", "confirm": "poweroff", "command": "anything"},
+            {"action": "shutdown", "confirm": "shutdown"},
+        ]
+        for payload in invalid_payloads:
+            raw = json.dumps(payload).encode("utf-8")
+            class Handler:
+                path = "/api/actions/power"
+                headers = {"X-Admin-Token": "secret", "Content-Length": str(len(raw))}
+                rfile = io.BytesIO(raw)
+                response = None
+                def send_bytes(self, status, content_type, body):
+                    self.response = (status, content_type, body)
+            handler = Handler()
+            with (patch.dict(module.os.environ, {"ADMIN_TOKEN": "secret"}),
+                  patch.object(module.subprocess, "run") as run):
+                self.assertTrue(module.handle_power_action(handler))
+            self.assertIn(handler.response[0], (400, 403))
+            run.assert_not_called()
+
+    def test_power_action_ignores_unknown_route(self):
+        class Handler:
+            path = "/api/actions/power/other"
+        self.assertFalse(module.handle_power_action(Handler()))
+
     def test_management_inventory_uses_network_agent_data(self):
         agent_data = {
             "networkd": "active",

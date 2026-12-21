@@ -46,6 +46,38 @@ class ApplyUpdateTests(unittest.TestCase):
         saved = self.backup / "opt/smbkdv-dashboard/server.py"
         self.assertEqual(saved.read_text(), "OLD VERSION")
 
+    def test_reports_transaction_progress(self):
+        events = []
+        apply_update(
+            self.staging,
+            self.root,
+            self.backup,
+            restart_services=lambda services: None,
+            health_check=lambda: True,
+            progress_callback=lambda phase, percent, message: events.append(
+                (phase, percent, message)
+            ),
+        )
+        self.assertEqual(
+            [event[0] for event in events],
+            ["applying", "restarting", "health_check", "completed"],
+        )
+        self.assertEqual(events[-1][1], 100)
+
+    def test_progress_callback_failure_does_not_abort_update(self):
+        def broken_progress(*args):
+            raise RuntimeError("progress storage unavailable")
+
+        apply_update(
+            self.staging,
+            self.root,
+            self.backup,
+            restart_services=lambda services: None,
+            health_check=lambda: True,
+            progress_callback=broken_progress,
+        )
+        self.assertEqual(self.old_file.read_text(), "NEW VERSION")
+
     def test_rejects_unapproved_file(self):
         forbidden = self.staging / "etc/sudoers"
         forbidden.parent.mkdir()

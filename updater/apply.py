@@ -135,6 +135,7 @@ def apply_update(
     health_check,
     allow_backup_inside_root: bool = False,
     commit_callback=None,
+    progress_callback=None,
 ) -> list[str]:
     """Apply staged files; restore all originals if restart or health fails.
 
@@ -226,24 +227,37 @@ def apply_update(
 
     changed: list[tuple[Path, Path | None]] = []
 
+    def report(phase: str, progress: int, message: str) -> None:
+        if progress_callback is not None:
+            try:
+                progress_callback(phase, progress, message)
+            except Exception:
+                # Progress reporting must never interrupt a transactional update.
+                pass
+
     try:
+        report("applying", 35, "Applying verified update files")
         for _, source, destination, original in plan:
             _atomic_copy(source, destination)
             changed.append((destination, original))
 
         ordered_services = sorted(services)
         if ordered_services:
+            report("restarting", 65, "Restarting updated system services")
             restart_services(ordered_services)
 
+        report("health_check", 82, "Checking updated services")
         if health_check() is not True:
             raise ApplyError("Post-update health check failed")
 
         if commit_callback is not None:
             commit_callback()
 
+        report("completed", 100, "Update installed and health checks passed")
         return ordered_services
 
     except Exception as exc:
+        report("rollback", 88, f"Update failed; restoring previous files: {exc}")
         rollback_errors = []
 
         for destination, original in reversed(changed):

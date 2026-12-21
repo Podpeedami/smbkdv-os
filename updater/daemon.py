@@ -33,6 +33,8 @@ LOGGER = logging.getLogger("smbkdv.updater")
 
 # Only one OTA installation may run in this updater process.
 _INSTALL_LOCK = threading.Lock()
+_JOB_LOCK = threading.Lock()
+JOB_ID_RE = re.compile(r"\A[0-9a-f]{32}\Z")
 
 SOCKET_DIR = Path("/run/smbkdv-updater")
 SOCKET_PATH = SOCKET_DIR / "updater.sock"
@@ -95,7 +97,7 @@ def _write_installed_version(version_file: Path, version: str) -> None:
     finally:
         temporary.unlink(missing_ok=True)
 
-ALLOWED_ACTIONS = {"status", "check", "prepare", "install"}
+ALLOWED_ACTIONS = {"status", "check", "prepare", "install", "job_status"}
 
 
 def _unique_object(pairs):
@@ -138,10 +140,15 @@ def parse_request(raw: bytes) -> dict:
         "check": {"action"},
         "prepare": {"action"},
         "install": {"action", "plan_id", "confirm_version"},
+        "job_status": {"action", "job_id"},
     }
 
     if set(request) != expected_fields[action]:
         raise ValueError("invalid request fields")
+
+    if action == "job_status":
+        if not isinstance(request["job_id"], str) or not JOB_ID_RE.fullmatch(request["job_id"]):
+            raise ValueError("invalid update job ID")
 
     if action == "install":
         plan_id = request["plan_id"]
@@ -741,6 +748,7 @@ def install_prepared_update(
     now=None,
     restart_services=None,
     health_check=None,
+    progress_callback=None,
 ) -> dict:
     """Serialize OTA installations and reject concurrent install requests."""
     if not _INSTALL_LOCK.acquire(blocking=False):
@@ -763,6 +771,7 @@ def install_prepared_update(
             now=now,
             restart_services=restart_services,
             health_check=health_check,
+            progress_callback=progress_callback,
         )
     finally:
         _INSTALL_LOCK.release()
@@ -776,6 +785,7 @@ def _install_prepared_update_locked(
     now=None,
     restart_services=None,
     health_check=None,
+    progress_callback=None,
 ) -> dict:
     """Install a verified, unexpired, one-time prepared update."""
     if not isinstance(plan_id, str) or not re.fullmatch(r"[0-9a-f]{32}", plan_id):
@@ -815,6 +825,8 @@ def _install_prepared_update_locked(
 
         # Mark the plan before touching installed files. A failed or interrupted
         # installation cannot be replayed using the same confirmation token.
+        if progress_callback is not None:
+            progress_callback("validating", 10, "Verified update plan and installed version")
         _write_plan_status(plan_path, plan, "installing")
 
         backup_root = Path(state_dir) / "backups"
@@ -840,6 +852,7 @@ def _install_prepared_update_locked(
             commit_callback=lambda: _write_installed_version(
                 version_file, plan["version"]
             ),
+            progress_callback=progress_callback,
         )
 
         _write_plan_status(plan_path, plan, "installed")
@@ -879,6 +892,200 @@ def _install_prepared_update_locked(
             "error": str(exc),
             "message": "Installation failed. The update plan cannot be reused.",
         }
+
+
+
+def _job_directory(state_dir: Path, job_id: str) -> Path:
+    if not isinstance(job_id, str) or not JOB_ID_RE.fullmatch(job_id):
+        raise UpdateError("Invalid update job ID")
+    root = Path(state_dir)
+    if root.is_symlink() or not root.is_dir():
+        raise UpdateError("Updater state directory is unsafe")
+    jobs = root / "jobs"
+    if jobs.is_symlink():
+        raise UpdateError("Update jobs directory is unsafe")
+    jobs.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(jobs, 0o700)
+    directory = jobs / job_id
+    if directory.is_symlink():
+        raise UpdateError("Update job directory is unsafe")
+    return directory
+
+
+def _write_job(job_dir: Path, job: dict) -> None:
+    path = job_dir / "job.json"
+    if path.is_symlink():
+        raise UpdateError("Update job metadata is unsafe")
+    temporary = job_dir / "job.json.tmp"
+    temporary.unlink(missing_ok=True)
+    with temporary.open("x", encoding="utf-8") as stream:
+        json.dump(job, stream, ensure_ascii=False, separators=(",", ":"))
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def get_install_job(job_id: str, state_dir: Path = STATE_DIR) -> dict:
+    """Return one durable OTA job record."""
+    try:
+        directory = _job_directory(Path(state_dir), job_id)
+        path = directory / "job.json"
+        if path.is_symlink() or not path.is_file():
+            raise UpdateError("Update job does not exist")
+        raw = path.read_text(encoding="utf-8")
+        if len(raw) > 32768:
+            raise UpdateError("Update job metadata is too large")
+        job = json.loads(raw)
+        if not isinstance(job, dict) or job.get("job_id") != job_id:
+            raise UpdateError("Update job metadata is invalid")
+        return {"ok": True, **job}
+    except (OSError, UnicodeError, json.JSONDecodeError, UpdateError) as exc:
+        return {"ok": False, "phase": "job_not_found", "error": str(exc)}
+
+
+def _update_job(state_dir: Path, job_id: str, **changes) -> None:
+    directory = _job_directory(state_dir, job_id)
+    path = directory / "job.json"
+    job = json.loads(path.read_text(encoding="utf-8"))
+    job.update(changes)
+    job["updated_at"] = int(time.time())
+    _write_job(directory, job)
+
+
+def _run_install_job(
+    job_id: str, plan_id: str, version: str, state_dir: Path,
+    install_root: Path,
+) -> None:
+    def progress(phase: str, percent: int, message: str) -> None:
+        _update_job(
+            state_dir, job_id, status="running", phase=phase,
+            progress=percent, message=message,
+        )
+
+    try:
+        _update_job(
+            state_dir, job_id, status="running", phase="starting",
+            progress=5, message="Starting verified OTA installation",
+        )
+        result = install_prepared_update(
+            plan_id, version, state_dir=state_dir, install_root=install_root,
+            progress_callback=progress,
+        )
+        if result.get("ok") is True and result.get("phase") == "installed":
+            _update_job(
+                state_dir, job_id, status="succeeded", phase="installed",
+                progress=100, message=result.get("message", "Update installed"),
+                result=result, error=None, finished_at=int(time.time()),
+            )
+        else:
+            _update_job(
+                state_dir, job_id, status="failed", phase=result.get("phase", "install_failed"),
+                progress=100, message=result.get("message", "Update failed"),
+                result=result, error=result.get("error", "Installation failed"),
+                finished_at=int(time.time()),
+            )
+    except Exception as exc:
+        LOGGER.exception("OTA background job failed (job_id=%s)", job_id)
+        try:
+            _update_job(
+                state_dir, job_id, status="failed", phase="worker_failed",
+                progress=100, message="Updater worker failed",
+                error=str(exc), finished_at=int(time.time()),
+            )
+        except Exception:
+            LOGGER.exception("Could not persist OTA job failure (job_id=%s)", job_id)
+
+
+def start_install_job(
+    plan_id: str, confirm_version: str,
+    state_dir: Path = STATE_DIR, install_root: Path = Path("/"),
+) -> dict:
+    """Queue an installation and return immediately, independent of dashboard lifetime."""
+    if not isinstance(plan_id, str) or not re.fullmatch(r"[0-9a-f]{32}", plan_id):
+        return {"ok": False, "phase": "install_rejected", "error": "Invalid plan ID"}
+    if not isinstance(confirm_version, str) or not VERSION_RE.fullmatch(confirm_version):
+        return {"ok": False, "phase": "install_rejected", "error": "Invalid confirmation version"}
+
+    state_dir = Path(state_dir)
+    try:
+        jobs_dir = state_dir / "jobs"
+        if state_dir.is_symlink():
+            raise UpdateError("Updater state directory is unsafe")
+        state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if jobs_dir.is_symlink():
+            raise UpdateError("Update jobs directory is unsafe")
+        jobs_dir.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(jobs_dir, 0o700)
+        with _JOB_LOCK:
+            for path in jobs_dir.iterdir():
+                if path.is_symlink() or not path.is_dir():
+                    continue
+                metadata = path / "job.json"
+                if not metadata.is_file() or metadata.is_symlink():
+                    continue
+                try:
+                    existing = json.loads(metadata.read_text(encoding="utf-8"))
+                except (OSError, UnicodeError, json.JSONDecodeError):
+                    continue
+                if isinstance(existing, dict) and existing.get("status") in {"queued", "running"}:
+                    return {
+                        "ok": False, "phase": "install_in_progress",
+                        "job_id": existing.get("job_id"),
+                        "error": "Another OTA installation is already in progress",
+                    }
+
+            job_id = secrets.token_hex(16)
+            job_dir = jobs_dir / job_id
+            job_dir.mkdir(mode=0o700)
+            now = int(time.time())
+            _write_job(job_dir, {
+                "job_id": job_id, "plan_id": plan_id, "version": confirm_version,
+                "status": "queued", "phase": "queued", "progress": 0,
+                "message": "Installation queued", "error": None, "result": None,
+                "created_at": now, "updated_at": now, "finished_at": None,
+            })
+            worker = threading.Thread(
+                target=_run_install_job,
+                args=(job_id, plan_id, confirm_version, state_dir, Path(install_root)),
+                name=f"smbkdv-ota-{job_id[:8]}", daemon=True,
+            )
+            worker.start()
+        return {
+            "ok": True, "phase": "queued", "job_id": job_id,
+            "status": "queued", "progress": 0,
+            "message": "Installation accepted and running in the updater service.",
+        }
+    except Exception as exc:
+        LOGGER.exception("Could not queue OTA installation")
+        return {"ok": False, "phase": "queue_failed", "error": str(exc)}
+
+
+def _recover_interrupted_jobs(state_dir: Path = STATE_DIR) -> None:
+    """Mark jobs interrupted by an updater restart; never replay an install implicitly."""
+    jobs_dir = Path(state_dir) / "jobs"
+    if jobs_dir.is_symlink() or not jobs_dir.is_dir():
+        return
+    for directory in jobs_dir.iterdir():
+        if directory.is_symlink() or not directory.is_dir():
+            continue
+        path = directory / "job.json"
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            job = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(job, dict) and job.get("status") in {"queued", "running"}:
+                job.update({
+                    "status": "failed", "phase": "interrupted",
+                    "progress": 100,
+                    "message": "Updater restarted during installation; automatic replay was prevented.",
+                    "error": "Installation was interrupted by an updater restart. Verify service and file state before retrying.",
+                    "finished_at": int(time.time()), "updated_at": int(time.time()),
+                })
+                _write_job(directory, job)
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            LOGGER.exception("Could not recover interrupted OTA job: %s", directory.name)
+
 
 
 def _services_for_payload(payload: Path) -> list[str]:
@@ -972,15 +1179,18 @@ def handle_action(
             version_file=Path(install_root) / "etc/smbkdv/version"
         )
 
+    if action == "job_status":
+        return get_install_job(plan_id, state_dir or STATE_DIR)
+
     if action == "install":
-        installer = install_function or install_prepared_update
-        return installer(
-            plan_id,
-            confirm_version,
-            state_dir=state_dir or STATE_DIR,
-            install_root=install_root,
-            restart_services=restart_services,
-            health_check=health_check,
+        if install_function is not None:
+            return install_function(
+                plan_id, confirm_version,
+                state_dir=state_dir or STATE_DIR, install_root=install_root,
+                restart_services=restart_services, health_check=health_check,
+            )
+        return start_install_job(
+            plan_id, confirm_version, state_dir or STATE_DIR, install_root
         )
 
     if action not in {"check", "prepare"}:
@@ -1088,7 +1298,7 @@ class RequestHandler(socketserver.StreamRequestHandler):
         self._reply(
             handle_action(
                 request["action"],
-                plan_id=request.get("plan_id"),
+                plan_id=request.get("plan_id", request.get("job_id")),
                 confirm_version=request.get("confirm_version"),
             )
         )
@@ -1113,6 +1323,7 @@ def main() -> None:
     )
     SOCKET_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _recover_interrupted_jobs(STATE_DIR)
 
     if SOCKET_PATH.exists() or SOCKET_PATH.is_symlink():
         info = SOCKET_PATH.lstat()

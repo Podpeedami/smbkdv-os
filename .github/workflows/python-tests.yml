@@ -1,0 +1,31 @@
+name: Python tests
+
+on:
+  push:
+    branches:
+      - main
+      - feature/full-native-install-progress-admin
+      - fix/ota-background-install-jobs
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run unit tests
+        run: |
+          python -m unittest \
+            updater.test_apply \
+            updater.test_daemon \
+            updater.test_build_release \
+            installer.backend.test_native_provision \
+            web.test_server -v

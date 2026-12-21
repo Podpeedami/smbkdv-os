@@ -27,6 +27,19 @@ class RequestParsingTests(unittest.TestCase):
             {"action": "check"},
         )
 
+    def test_accepts_job_status_request(self):
+        job_id = "a" * 32
+        self.assertEqual(
+            parse_request(
+                ('{"action":"job_status","job_id":"' + job_id + '"}\n').encode()
+            ),
+            {"action": "job_status", "job_id": job_id},
+        )
+
+    def test_rejects_invalid_job_status_id(self):
+        with self.assertRaises(ValueError):
+            parse_request(b'{"action":"job_status","job_id":"bad"}\n')
+
     def test_rejects_unknown_action(self):
         with self.assertRaises(ValueError):
             parse_request(b'{"action":"shell"}\n')
@@ -1019,6 +1032,73 @@ class InstallPreparedUpdateTests(unittest.TestCase):
                 json.loads((second_dir / "plan.json").read_text())["status"],
                 "installed",
             )
+
+
+class BackgroundInstallJobTests(unittest.TestCase):
+    def test_install_is_queued_and_job_state_is_persisted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp)
+
+            class FakeThread:
+                def __init__(self, **kwargs):
+                    self.kwargs = kwargs
+                def start(self):
+                    pass
+
+            with patch.object(daemon.threading, "Thread", FakeThread):
+                queued = daemon.start_install_job(
+                    "a" * 32, "1.2.3", state_dir=state,
+                )
+
+            self.assertTrue(queued["ok"], queued)
+            self.assertEqual(queued["phase"], "queued")
+            job = daemon.get_install_job(queued["job_id"], state)
+            self.assertTrue(job["ok"], job)
+            self.assertEqual(job["status"], "queued")
+            self.assertEqual(job["plan_id"], "a" * 32)
+            self.assertEqual(job["version"], "1.2.3")
+
+    def test_only_one_active_background_job_is_accepted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp)
+
+            class FakeThread:
+                def __init__(self, **kwargs):
+                    pass
+                def start(self):
+                    pass
+
+            with patch.object(daemon.threading, "Thread", FakeThread):
+                first = daemon.start_install_job(
+                    "a" * 32, "1.2.3", state_dir=state,
+                )
+                second = daemon.start_install_job(
+                    "b" * 32, "1.2.4", state_dir=state,
+                )
+
+            self.assertTrue(first["ok"], first)
+            self.assertFalse(second["ok"])
+            self.assertEqual(second["phase"], "install_in_progress")
+            self.assertEqual(second["job_id"], first["job_id"])
+
+    def test_interrupted_job_is_marked_failed_on_updater_restart(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp)
+            class FakeThread:
+                def __init__(self, **kwargs):
+                    pass
+                def start(self):
+                    pass
+
+            with patch.object(daemon.threading, "Thread", FakeThread):
+                queued = daemon.start_install_job(
+                    "a" * 32, "1.2.3", state_dir=state,
+                )
+            daemon._recover_interrupted_jobs(state)
+            job = daemon.get_install_job(queued["job_id"], state)
+            self.assertEqual(job["status"], "failed")
+            self.assertEqual(job["phase"], "interrupted")
+            self.assertIn("interrupted", job["error"].lower())
 
 
 class RequestHandlerInstallTests(unittest.TestCase):

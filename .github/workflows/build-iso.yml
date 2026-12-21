@@ -133,6 +133,8 @@ jobs:
             '
           docker rm smbdkv-live-build
           test -s "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"
+          # The live-build container runs as root; restore runner ownership before writing the checksum.
+          sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/dist-ci"
           sha256sum "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso" > "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
           cat "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
           ls -lh "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"

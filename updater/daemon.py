@@ -1295,9 +1295,8 @@ class RequestHandler(socketserver.StreamRequestHandler):
         self._reply(
             handle_action(
                 request["action"],
-                plan_id=request.get("plan_id"),
-                confirm_version=request.get("confirm_version"),
                 plan_id=request.get("plan_id", request.get("job_id")),
+                confirm_version=request.get("confirm_version"),
             )
         )
 

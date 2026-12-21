@@ -34,7 +34,7 @@ LOGGER = logging.getLogger("smbkdv.updater")
 # Only one OTA installation may run in this updater process.
 _INSTALL_LOCK = threading.Lock()
 _JOB_LOCK = threading.Lock()
-JOB_ID_RE = re.compile(r"\\A[0-9a-f]{32}\\Z")
+JOB_ID_RE = re.compile(r"\A[0-9a-f]{32}\Z")
 
 SOCKET_DIR = Path("/run/smbkdv-updater")
 SOCKET_PATH = SOCKET_DIR / "updater.sock"

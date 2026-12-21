@@ -472,6 +472,7 @@ class DashboardTests(unittest.TestCase):
             {"action": "status", "extra": True},
             {"action": "install", "plan_id": "bad", "confirm_version": "1.2.3"},
             {"action": "install", "plan_id": "a" * 32, "confirm_version": "1.2"},
+            {"action": "job_status", "job_id": "bad"},
         ]
 
         with patch.object(module.socket, "socket") as socket_factory:
@@ -521,9 +522,36 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(json.loads(fake.sent.decode("utf-8")), request)
         self.assertTrue(fake.sent.endswith(b"\n"))
-        self.assertEqual(fake.timeout, 300.0)
+        self.assertEqual(fake.timeout, 10.0)
         self.assertTrue(fake.closed)
 
+
+    def test_updater_socket_request_sends_valid_job_status_protocol(self):
+        class FakeSocket:
+            def __init__(self):
+                self.sent = b""
+                self.response = b'{"ok":true,"status":"running","progress":65}\\n'
+                self.timeout = None
+            def settimeout(self, value):
+                self.timeout = value
+            def connect(self, address):
+                self.address = address
+            def sendall(self, payload):
+                self.sent += payload
+            def recv(self, size):
+                result, self.response = self.response, b""
+                return result
+            def close(self):
+                pass
+
+        fake = FakeSocket()
+        request = {"action": "job_status", "job_id": "b" * 32}
+        with patch.object(module.socket, "socket", return_value=fake):
+            status, result = module.updater_socket_request(request)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "running")
+        self.assertEqual(json.loads(fake.sent.decode("utf-8")), request)
+        self.assertEqual(fake.timeout, 10.0)
 
     def test_updater_socket_request_rejects_malformed_responses(self):
         invalid_responses = [

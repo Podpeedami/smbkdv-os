@@ -31,14 +31,14 @@ class RequestParsingTests(unittest.TestCase):
         job_id = "a" * 32
         self.assertEqual(
             parse_request(
-                ('{"action":"job_status","job_id":"' + job_id + '"}\\n').encode()
+                ('{"action":"job_status","job_id":"' + job_id + '"}\n').encode()
             ),
             {"action": "job_status", "job_id": job_id},
         )
 
     def test_rejects_invalid_job_status_id(self):
         with self.assertRaises(ValueError):
-            parse_request(b'{"action":"job_status","job_id":"bad"}\\n')
+            parse_request(b'{"action":"job_status","job_id":"bad"}\n')
 
     def test_rejects_unknown_action(self):
         with self.assertRaises(ValueError):

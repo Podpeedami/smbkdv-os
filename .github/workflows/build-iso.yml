@@ -98,10 +98,11 @@ jobs:
 
               echo "==> Downloading complete target-system Debian package closure"
               apt-get update
-              apt-get --download-only install -y --no-install-recommends \
+              apt-get --download-only install -y \
                 linux-image-amd64 systemd systemd-sysv sudo openssh-server \
                 ca-certificates curl gnupg locales keyboard-configuration tzdata \
-                grub-common nano acl gdisk e2fsprogs iproute2 parted python3 \
+                grub-common grub-pc grub-efi-amd64 shim-signed nano acl gdisk \
+                e2fsprogs iproute2 parted python3 \
                 python3-venv samba samba-common-bin smbclient util-linux \
                 openssl libcrypt1 systemd-resolved
 
@@ -115,7 +116,9 @@ jobs:
               test -s Release
 
               echo "==> Downloading locked Python wheels"
-              python3 -m pip download --only-binary=:all: --dest /tmp/smbkdv-offline-payload/python \
+              python3 -m venv /tmp/smbkdv-wheel-builder
+              /tmp/smbkdv-wheel-builder/bin/pip download --only-binary=:all: \
+                --dest /tmp/smbkdv-offline-payload/python \
                 -r /workspace/vendor/smb-manager/backend/requirements.txt
               test -n "$(find /tmp/smbkdv-offline-payload/python -maxdepth 1 -name "*.whl" -print -quit)"
 

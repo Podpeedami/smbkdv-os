@@ -3,26 +3,34 @@ name: Build SMBKDV OS ISO
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight, feature/nas-web-dashboard-v2, fix/complete-debian13-provisioning, feature/native-smb-manager-systemd]
-    paths:
-      - "VERSION"
-      - "updater/**"
-      - "installer/**"
-      - "vendor/**"
-      - "scripts/**"
-      - "systemd/**"
-      - "web/**"
-      - ".github/workflows/build-iso.yml"
-  push:
     branches: [main]
     paths:
       - "VERSION"
       - "updater/**"
       - "installer/**"
       - "vendor/**"
+      - "network-agent/**"
+      - "network-config-agent/**"
       - "scripts/**"
       - "systemd/**"
       - "web/**"
+      - "ota-public.pem"
+      - ".github/workflows/build-iso.yml"
+  push:
+    branches:
+      - main
+      - ci/github-iso-build
+    paths:
+      - "VERSION"
+      - "updater/**"
+      - "installer/**"
+      - "vendor/**"
+      - "network-agent/**"
+      - "network-config-agent/**"
+      - "scripts/**"
+      - "systemd/**"
+      - "web/**"
+      - "ota-public.pem"
       - ".github/workflows/build-iso.yml"
 
 permissions:
@@ -35,75 +43,94 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: Validate installer scripts and systemd units
         run: |
+          set -Eeuo pipefail
           bash -n installer/build-live-iso.sh
           sh -n installer/live-build/includes.chroot/usr/local/bin/smbkdv-installer
           sh -n installer/live-build/includes.chroot/etc/xdg/openbox/autostart
       - name: Compile installer Python modules
         run: |
+          set -Eeuo pipefail
           python3 -m py_compile installer/gui/*.py installer/backend/*.py web/*.py
       - name: Validate vendored native SMB Manager source
         run: |
+          set -Eeuo pipefail
           test -f vendor/smb-manager/backend/app/main.py
           test -f vendor/smb-manager/disk-agent/agent.py
           python3 -m py_compile vendor/smb-manager/backend/app/main.py vendor/smb-manager/disk-agent/agent.py
           bash -n vendor/smb-manager/backend/entrypoint.sh
       - name: Test GTK installer disk inventory
-        run: |
-          python3 -m unittest discover -s installer/gui -p 'test_*.py'
-      - name: Test installer backend disk guard
-        run: |
-          python3 -m unittest discover -s installer/backend -p 'test_*.py'
+        run: python3 -m unittest discover -s installer/gui -p 'test_*.py'
+      - name: Test installer backend disk guard and provisioning
+        run: python3 -m unittest discover -s installer/backend -p 'test_*.py'
       - name: Test SMBKDV OS dashboard
-        run: |
-          python3 -m unittest discover -s web -p 'test_*.py'
-      - name: Prepare OTA public key
-        env:
-          OTA_PUBLIC_KEY_PEM: ${{ vars.OTA_PUBLIC_KEY_PEM }}
+        run: python3 -m unittest discover -s web -p 'test_*.py'
+      - name: Validate trusted OTA public key
         run: |
           set -Eeuo pipefail
-          test -n "$OTA_PUBLIC_KEY_PEM" || {
-            echo "GitHub Variable OTA_PUBLIC_KEY_PEM is not configured." >&2
-            exit 1
-          }
-          umask 077
-          printf '%s\n' "$OTA_PUBLIC_KEY_PEM" > "$RUNNER_TEMP/ota-public.pem"
-          chmod 644 "$RUNNER_TEMP/ota-public.pem"
-          openssl pkey -pubin -in "$RUNNER_TEMP/ota-public.pem" -text_pub -noout |
-            grep -q "ED25519 Public-Key:" || {
-              echo "OTA_PUBLIC_KEY_PEM must contain an Ed25519 public key." >&2
-              exit 1
-            }
-
-      - name: Build Debian 13 live ISO
+          test -s ota-public.pem
+          openssl pkey -pubin -in ota-public.pem -text_pub -noout |
+            grep -q "ED25519 Public-Key:"
+      - name: Build Debian 13 live ISO and offline installer payload
         run: |
           set -Eeuo pipefail
           docker rm -f smbdkv-live-build >/dev/null 2>&1 || true
-          docker run --name smbdkv-live-build --privileged \
-            -v "$GITHUB_WORKSPACE:/workspace" \
-            -v "$RUNNER_TEMP/ota-public.pem:/run/secrets/ota-public.pem:ro" \
-            -e OTA_PUBLIC_KEY=/run/secrets/ota-public.pem \
-            -w /workspace \
-            debian:trixie \
-            bash -lc '
-              set -e
+          docker run --name smbdkv-live-build --privileged             -v "$GITHUB_WORKSPACE:/workspace"             -w /workspace             debian:trixie             bash -lc '
+              set -Eeuo pipefail
+              export DEBIAN_FRONTEND=noninteractive
+
+              echo "==> Installing ISO and payload build dependencies"
               apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl live-build xorriso python3 nodejs npm
-              chmod +x installer/build-live-iso.sh
-              BUILD_DIR=/workspace/.live-build-ci OUT_DIR=/workspace/dist-ci installer/build-live-iso.sh
+              apt-get install -y --no-install-recommends \
+                ca-certificates curl debootstrap live-build xorriso \
+                python3 python3-pip python3-venv nodejs npm \
+                apt-utils dpkg-dev openssl
+
+              echo "==> Preparing offline Debian bootstrap tarball"
+              mkdir -p /tmp/smbkdv-offline-payload/debian /tmp/smbkdv-offline-payload/python
+              debootstrap --make-tarball=/tmp/smbkdv-offline-payload/smbkdv-bootstrap-trixie.tar \
+                --arch=amd64 --components=main,contrib,non-free-firmware \
+                trixie /tmp/smbkdv-bootstrap-root http://deb.debian.org/debian
+
+              echo "==> Downloading complete target-system Debian package closure"
+              apt-get update
+              apt-get --download-only install -y --no-install-recommends \
+                linux-image-amd64 systemd systemd-sysv sudo openssh-server \
+                ca-certificates curl gnupg locales keyboard-configuration tzdata \
+                grub-common nano acl gdisk e2fsprogs iproute2 parted python3 \
+                python3-venv samba samba-common-bin smbclient util-linux \
+                openssl libcrypt1 systemd-resolved
+
+              find /var/cache/apt/archives -maxdepth 1 -type f -name "*.deb" \
+                -exec cp -n {} /tmp/smbkdv-offline-payload/debian/ \;
+              test -n "$(find /tmp/smbkdv-offline-payload/debian -maxdepth 1 -name "*.deb" -print -quit)"
+              cd /tmp/smbkdv-offline-payload/debian
+              dpkg-scanpackages . /dev/null | gzip -9c > Packages.gz
+              apt-ftparchive release . > Release
+              test -s Packages.gz
+              test -s Release
+
+              echo "==> Downloading locked Python wheels"
+              python3 -m pip download --only-binary=:all: --dest /tmp/smbkdv-offline-payload/python \
+                -r /workspace/vendor/smb-manager/backend/requirements.txt
+              test -n "$(find /tmp/smbkdv-offline-payload/python -maxdepth 1 -name "*.whl" -print -quit)"
+
+              echo "==> Building SMBKDV OS live ISO"
+              OTA_PUBLIC_KEY=/workspace/ota-public.pem \
+              OFFLINE_PAYLOAD=/tmp/smbkdv-offline-payload \
+              BUILD_DIR=/workspace/.live-build-ci \
+              OUT_DIR=/workspace/dist-ci \
+                /workspace/installer/build-live-iso.sh
             '
           docker rm smbdkv-live-build
           test -s "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"
           sha256sum "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso" > "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
           cat "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
           ls -lh "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"
-      - name: Remove temporary OTA public key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/ota-public.pem"
-
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:

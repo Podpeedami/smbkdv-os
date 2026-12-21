@@ -1084,11 +1084,16 @@ class BackgroundInstallJobTests(unittest.TestCase):
     def test_interrupted_job_is_marked_failed_on_updater_restart(self):
         with tempfile.TemporaryDirectory() as temp:
             state = Path(temp)
-            queued = daemon.start_install_job(
-                "a" * 32, "1.2.3", state_dir=state,
-            )
-            # Prevent the worker from running; emulate a daemon restart.
-            # The worker created by the real Thread is joined before recovery.
+            class FakeThread:
+                def __init__(self, **kwargs):
+                    pass
+                def start(self):
+                    pass
+
+            with patch.object(daemon.threading, "Thread", FakeThread):
+                queued = daemon.start_install_job(
+                    "a" * 32, "1.2.3", state_dir=state,
+                )
             daemon._recover_interrupted_jobs(state)
             job = daemon.get_install_job(queued["job_id"], state)
             self.assertEqual(job["status"], "failed")

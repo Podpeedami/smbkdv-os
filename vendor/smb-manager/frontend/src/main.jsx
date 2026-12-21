@@ -182,17 +182,15 @@ function Empty({ text }) {
 }
 
 function App({ onLogout }) {
-  const [page, setPage] = useState('dashboard');
+  const [page, setPage] = useState(
+    window.__SMBKDV_PENDING_PAGE__ || 'dashboard'
+  );
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
   const [shares, setShares] = useState({});
   const [info, setInfo] = useState({});
   const [storages, setStorages] = useState([]);
-  const [collapsed, setCollapsed] = useState(false);
-
-  const [dark, setDark] = useState(
-    localStorage.getItem('dark') !== '0'
-  );
+  const [dark] = useState(localStorage.getItem('dark') !== '0');
 
   const load = async () => {
     try {
@@ -221,6 +219,7 @@ function App({ onLogout }) {
         return;
       }
 
+      console.error('SMB Manager API:', error);
       alert('Ошибка API: ' + error.message);
     }
   };
@@ -230,123 +229,47 @@ function App({ onLogout }) {
   }, []);
 
   useEffect(() => {
-    document.body.className = dark ? 'dark' : '';
-    localStorage.setItem('dark', dark ? '1' : '0');
-  }, [dark]);
+    const navigate = (event) => {
+      const next = event.detail;
+      const allowed = [
+        'dashboard', 'users', 'groups', 'shares',
+        'files', 'storages', 'disks'
+      ];
+      if (allowed.includes(next)) setPage(next);
+    };
 
-  const nav = [
-    ['dashboard', 'Обзор', LayoutDashboard],
-    ['users', 'Пользователи', Users],
-    ['groups', 'Группы', Users],
-    ['shares', 'SMB-папки', FolderOpen],
-    ['files', 'Файлы', FolderOpen],
-    ['storages', 'Хранилища', HardDrive],
-    ['disks', 'Диски', HardDrive]
-  ];
+    window.addEventListener('smbkdv:navigate', navigate);
+    return () => window.removeEventListener('smbkdv:navigate', navigate);
+  }, []);
 
   return (
-    <div className="app">
-      <aside
-        className={
-          'sidebar ' + (collapsed ? 'collapsed' : '')
-        }
-      >
-        <div className="brand">
-          <Server />
-          <span>SMB Manager</span>
-        </div>
-
-        <nav>
-          {nav.map(([id, title, Icon]) => (
-            <button
-              className={page === id ? 'active' : ''}
-              onClick={() => setPage(id)}
-              key={id}
-            >
-              <Icon />
-              <span>{title}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="sideBottom">
-          <button onClick={() => setDark(!dark)}>
-            {dark ? <Sun /> : <Moon />}
-
-            <span>
-              {dark
-                ? 'Светлая тема'
-                : 'Тёмная тема'}
-            </span>
-          </button>
-
-          <button onClick={onLogout}>
-            <LogOut />
-            <span>Выйти</span>
-          </button>
-        </div>
-      </aside>
-
-      <main>
-        <header>
-          <button
-            className="icon"
-            onClick={() => setCollapsed(!collapsed)}
-          >
-            <Menu />
-          </button>
-
-          <div>
-            <b>
-              {nav.find((item) => item[0] === page)?.[1]}
-            </b>
-
-            <small>
-              {info.server_name || 'SMB-сервер'}
-            </small>
-          </div>
-
-          <div className="status">
-            <i />
-            Online
-          </div>
-        </header>
-
-        <section className="content">
-          {page === 'dashboard' ? (
-            <Dashboard
-              users={users}
-              shares={shares}
-              setPage={setPage}
-            />
-          ) : page === 'users' ? (
-            <UsersPage
-              users={users}
-              reload={load}
-            />
-          ) : page === 'groups' ? (
-            <GroupsPage groups={groups} users={users} reload={load} />
-          ) : page === 'shares' ? (
-            <SharesPage
-              shares={shares}
-              users={users}
-              groups={groups}
-              storages={storages}
-              reload={load}
-            />
-          ) : page === 'disks' ? (
-            <DiskPage />
-          ) : page === 'storages' ? (
-            <StoragePage />
-          ) : (
-            <FileManager storages={storages} />
-          )}
-        </section>
-      </main>
+    <div className={'app' + (dark ? ' dark' : '')}>
+      <section className="content">
+        {page === 'dashboard' ? (
+          <Dashboard users={users} shares={shares} setPage={setPage} />
+        ) : page === 'users' ? (
+          <UsersPage users={users} reload={load} />
+        ) : page === 'groups' ? (
+          <GroupsPage groups={groups} users={users} reload={load} />
+        ) : page === 'shares' ? (
+          <SharesPage
+            shares={shares}
+            users={users}
+            groups={groups}
+            storages={storages}
+            reload={load}
+          />
+        ) : page === 'disks' ? (
+          <DiskPage />
+        ) : page === 'storages' ? (
+          <StoragePage />
+        ) : (
+          <FileManager storages={storages} />
+        )}
+      </section>
     </div>
   );
 }
-
 function Dashboard({
   users,
   shares,
@@ -1614,22 +1537,31 @@ function Root() {
   const [authenticated, setAuthenticated] =
     useState(Boolean(getToken()));
 
+  useEffect(() => {
+    const syncAuthentication = () => {
+      setAuthenticated(Boolean(getToken()));
+    };
+
+    window.addEventListener('smbkdv:auth-changed', syncAuthentication);
+    window.addEventListener('smbkdv:logout', syncAuthentication);
+
+    return () => {
+      window.removeEventListener('smbkdv:auth-changed', syncAuthentication);
+      window.removeEventListener('smbkdv:logout', syncAuthentication);
+    };
+  }, []);
+
   function logout() {
     localStorage.removeItem('smb_token');
     setAuthenticated(false);
+    window.dispatchEvent(new Event('smbkdv:logout'));
   }
 
-  if (!authenticated) {
-    return (
-      <Login
-        onLogin={() => setAuthenticated(true)}
-      />
-    );
-  }
+  if (!authenticated) return null;
 
   return <App onLogout={logout} />;
 }
 
-createRoot(
-  document.getElementById('root')
-).render(<Root />);
+const mountNode = window.__SMBKDV_REACT_ROOT__ || document.getElementById('root');
+if (!mountNode) throw new Error('SMB Manager React root not found');
+createRoot(mountNode).render(<Root />);

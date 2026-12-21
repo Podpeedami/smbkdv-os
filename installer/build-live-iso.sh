@@ -2,11 +2,24 @@
 set -Eeuo pipefail
 
 ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+
+VERSION_FILE="$ROOT_DIR/VERSION"
+if [[ -L "$VERSION_FILE" || ! -f "$VERSION_FILE" ]]; then
+  echo "ERROR: VERSION must be a regular, non-symlink file" >&2
+  exit 1
+fi
+SMBKDV_VERSION=$(cat "$VERSION_FILE")
+if [[ ! "$SMBKDV_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "ERROR: VERSION must contain a strict semantic version (x.y.z)" >&2
+  exit 1
+fi
+
 BUILD_DIR=${BUILD_DIR:-"$ROOT_DIR/.live-build-next"}
 OUT_DIR=${OUT_DIR:-"$ROOT_DIR/dist-next"}
 OFFLINE_PAYLOAD=${OFFLINE_PAYLOAD:-/tmp/smbkdv-offline-payload}
 LIVE_BUILD_CACHE_DIR=${LIVE_BUILD_CACHE_DIR:-/opt/smbkdv-debian-cache/trixie-amd64}
 REFRESH_APT_INDICES=${REFRESH_APT_INDICES:-0}
+OTA_PUBLIC_KEY=${OTA_PUBLIC_KEY:-}
 
 case "$REFRESH_APT_INDICES" in
   0|1) ;;
@@ -37,6 +50,23 @@ if [[ "$(id -u)" -ne 0 ]]; then
   echo "Run this script as root (for example: sudo $0)." >&2
   exit 1
 fi
+
+if [[ -n "$OTA_PUBLIC_KEY" ]]; then
+  if [[ -L "$OTA_PUBLIC_KEY" || ! -f "$OTA_PUBLIC_KEY" ]]; then
+    echo "OTA_PUBLIC_KEY must be a regular, non-symlink public key file." >&2
+    exit 1
+  fi
+  OTA_KEY_INFO=$(openssl pkey -pubin -in "$OTA_PUBLIC_KEY" -text_pub -noout 2>/dev/null) || {
+    echo "OTA_PUBLIC_KEY is not a valid PEM public key." >&2
+    exit 1
+  }
+  if ! grep -q "ED25519 Public-Key:" <<<"$OTA_KEY_INFO"; then
+    echo "OTA_PUBLIC_KEY must be an Ed25519 public key." >&2
+    exit 1
+  fi
+  unset OTA_KEY_INFO
+fi
+
 
 echo "==> Checking offline installation payload"
 for required in \
@@ -221,6 +251,24 @@ tar --exclude="smb-manager/frontend/node_modules" \
 python3 "$ROOT_DIR/installer/build-smb-frontend.py" \
   --output "$BUILD_DIR/config/includes.chroot/opt/smbkdv-installer/provisioning/smb-manager-frontend.tar.gz"
 cp "$ROOT_DIR/systemd/smbkdv-dashboard.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
+cp "$ROOT_DIR/systemd/smbkdv-updater.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
+install -D -m 0644 "$VERSION_FILE" \
+  config/includes.chroot/opt/smbkdv-installer/provisioning/version
+UPDATER_STAGING=config/includes.chroot/opt/smbkdv-installer/provisioning/updater
+rm -rf "$UPDATER_STAGING"
+mkdir -p "$UPDATER_STAGING"
+for name in __init__.py updater.py apply.py daemon.py; do
+  install -m 0644 "$ROOT_DIR/updater/$name" \
+    "config/includes.chroot/opt/smbkdv-installer/provisioning/updater/$name"
+done
+OTA_KEY_DEST=config/includes.chroot/opt/smbkdv-installer/provisioning/ota-public.pem
+rm -f "$OTA_KEY_DEST"
+if [[ -n "$OTA_PUBLIC_KEY" ]]; then
+  install -D -m 0644 "$OTA_PUBLIC_KEY" "$OTA_KEY_DEST"
+  echo "==> Embedded trusted OTA Ed25519 public key"
+else
+  echo "==> No OTA public key supplied; OTA will remain disabled after installation"
+fi
 cp "$ROOT_DIR/systemd/smb-network-agent.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
 install -D -m 0755 "$ROOT_DIR/network-agent/agent.py" config/includes.chroot/opt/smbkdv-installer/provisioning/network-agent/agent.py
 install -D -m 0755 "$ROOT_DIR/network-config-agent/agent.py" config/includes.chroot/opt/smbkdv-installer/provisioning/network-config-agent/agent.py

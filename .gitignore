@@ -4,3 +4,34 @@ vendor/smb-manager/frontend/node_modules/
 vendor/smb-manager/frontend/dist/
 vendor/smb-manager/**/__pycache__/
 vendor/smb-manager/**/*.py[cod]
+
+# Python bytecode and cache directories
+__pycache__/
+*.py[cod]
+
+# Local updater backup files
+updater/*.backup*
+updater/*.pre-*
+
+# Local ISO build outputs and backups
+/.live-build-next/
+/dist/
+/dist-next/
+/dist-ota/
+/dist-ota-publickey/
+/build-backups/
+/backups/
+
+# Local build status files
+/build-ota-*.pid
+/build-ota-*.status
+
+# Local pre-change backups
+*.before-*
+*.pre-*
+
+# Local build logs
+/build-*.log
+
+# Local pre-change backups
+*.backup-*

@@ -9,6 +9,7 @@ After=smb-disk-mount-root.service
 Type=oneshot
 User=root
 Group=root
+Environment=DATA_ROOT=/mnt/samba
 ExecStart=/usr/bin/python3 /opt/smb-manager/scripts/prepare-host.py
 RemainAfterExit=yes
 UMask=0027

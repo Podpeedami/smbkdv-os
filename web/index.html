@@ -7,10 +7,10 @@
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--panel2:#172438;--line:#26364d;--text:#e7edf5;--muted:#91a1b7;--accent:#59b7a4;--good:#43c58a;--warn:#e5b65c;--bad:#ed7777}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-.layout{min-height:100vh;display:grid;grid-template-columns:240px 1fr}.side{background:#0e1929;border-right:1px solid var(--line);padding:24px 16px}.brand{font-size:20px;font-weight:750;letter-spacing:.3px;padding:0 12px 24px}.brand span{color:var(--accent)}.nav{display:grid;gap:6px}.nav button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;cursor:pointer}.nav button:hover,.nav .active{background:#1b3042;color:var(--text)}.nav small{display:block;color:#70839c;margin:18px 12px 4px;text-transform:uppercase;letter-spacing:1px;font-size:10px}
+.layout{min-height:100vh;display:grid;grid-template-columns:240px 1fr}.side{background:#0e1929;border-right:1px solid var(--line);padding:24px 16px}.brand{font-size:20px;font-weight:750;letter-spacing:.3px;padding:0 12px 24px}.brand span{color:var(--accent)}.nav{display:grid;gap:6px}.nav button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;cursor:pointer}.nav button:hover,.nav .active{background:#1b3042;color:var(--text)}.nav button:disabled{opacity:.42;cursor:not-allowed}.nav button.nav-disabled:hover{background:transparent;color:var(--muted)}.nav small{display:block;color:#70839c;margin:18px 12px 4px;text-transform:uppercase;letter-spacing:1px;font-size:10px}
 main{padding:30px;max-width:1500px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:26px}.eyebrow{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1.3px}.title{font-size:28px;font-weight:700;margin:3px 0}.sub{color:var(--muted)}.pill{border:1px solid var(--line);border-radius:20px;padding:7px 12px;color:var(--muted);font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;min-width:0}.card h3{margin:0 0 14px;font-size:14px;color:var(--muted);font-weight:550}.metric{font-size:25px;font-weight:700}.hint{font-size:12px;color:var(--muted);margin-top:5px}.section{margin-top:18px}.sectionhead{font-size:17px;font-weight:650;margin:0 0 12px}.wide{grid-column:span 2}.statuslist{display:grid;gap:0}.statusrow{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.statusrow:last-child{border:0}.state{font-size:12px;border-radius:20px;padding:3px 9px;background:#253349;color:var(--muted)}.state.active{background:#153b32;color:#77ddb1}.state.failed,.state.inactive{background:#40252b;color:#f19a9a}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:550}td{overflow-wrap:anywhere}.empty{color:var(--muted);padding:14px 0}.bar{height:7px;background:#26364d;border-radius:10px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;background:var(--accent);width:0}.login{position:fixed;inset:0;background:#07101deF;display:grid;place-items:center;padding:20px}.loginbox{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:26px}.loginbox h2{margin:0 0 6px}.loginbox p{color:var(--muted);margin:0 0 18px}.loginbox input{width:100%;background:#0b1524;border:1px solid var(--line);border-radius:8px;padding:12px;color:var(--text);font:inherit}.loginbox button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:8px;background:var(--accent);color:#061410;font-weight:700;font:inherit;cursor:pointer}.error{color:#f19a9a;font-size:12px;margin-top:10px}.hidden{display:none}.foot{color:var(--muted);font-size:11px;margin-top:22px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:550}td{overflow-wrap:anywhere}.empty{color:var(--muted);padding:14px 0}.bar{height:7px;background:#26364d;border-radius:10px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;background:var(--accent);width:0}.bar i.warn{background:var(--warn)}.bar i.danger{background:var(--bad)}.login{position:fixed;inset:0;background:#07101deF;display:grid;place-items:center;padding:20px}.loginbox{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:26px}.loginbox h2{margin:0 0 6px}.loginbox p{color:var(--muted);margin:0 0 18px}.loginbox input{width:100%;background:#0b1524;border:1px solid var(--line);border-radius:8px;padding:12px;color:var(--text);font:inherit}.loginbox button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:8px;background:var(--accent);color:#061410;font-weight:700;font:inherit;cursor:pointer}.error{color:#f19a9a;font-size:12px;margin-top:10px}.hidden{display:none}.foot{color:var(--muted);font-size:11px;margin-top:22px}
 @media(max-width:1000px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:190px 1fr}}@media(max-width:680px){.layout{display:block}.side{padding:12px 16px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:4px 8px 10px}.nav{display:flex;overflow:auto}.nav div{white-space:nowrap}.nav small{display:none}main{padding:20px 14px}.grid{grid-template-columns:1fr}.wide{grid-column:span 1}.top{align-items:flex-start;flex-direction:column}.title{font-size:24px}}
 
 /* Mobile layout: thumb-friendly navigation and readable management tables. */
@@ -43,17 +43,107 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
  .layout{grid-template-columns:190px minmax(0,1fr)}
  .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+@media(max-width:680px){
+ .nav small{display:flex;align-items:center;flex:0 0 auto;margin:0 4px 0 10px;padding:0 2px;font-size:9px;line-height:1.2;max-width:65px;white-space:normal}
+}
+
+/* Workbench: storage and filesystem usage */
+.disk-table-wrap{width:100%;overflow-x:auto}
+.disk-table-wrap table{min-width:650px}
+.fs-usage-list{display:grid;gap:12px;margin:12px 0 20px}
+.fs-usage-item{padding:12px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;min-width:0}
+.fs-usage-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.fs-usage-name{font-weight:650;overflow-wrap:anywhere}
+.fs-usage-meta{font-size:12px;color:var(--muted)}
+.fs-usage-bar{height:9px;background:#26364d;border-radius:20px;overflow:hidden;margin-top:10px}
+.fs-usage-bar i{display:block;height:100%;border-radius:20px;background:var(--good)}
+.fs-usage-bar i.warn{background:var(--warn)}
+.fs-usage-bar i.danger{background:var(--bad)}
+@media(max-width:680px){
+ .fs-usage-item{padding:10px}
+ .fs-usage-head{align-items:flex-start}
+}
+
+
+/* Collapsible navigation */
+.nav{display:grid;gap:8px;align-content:start}
+.nav-group{min-width:0}
+.nav .nav-group-toggle{
+ display:flex;align-items:center;justify-content:space-between;
+ width:100%;padding:11px 12px;border:0;border-radius:9px;
+ background:#15243a;color:var(--text);font:inherit;font-weight:650;
+ text-align:left;cursor:pointer
+}
+.nav .nav-group-toggle:hover{background:#1b3042}
+.nav-group-toggle span{color:var(--muted);transition:transform .15s}
+.nav-group.open .nav-group-toggle span{transform:rotate(180deg)}
+.nav-group-items{display:grid;gap:4px;padding:5px 0 3px 9px}
+.nav-group-items[hidden]{display:none!important}
+.nav-group-items button{font-size:13px}
+@media(max-width:680px){
+ .nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;
+      max-height:55vh;overflow-y:auto;overflow-x:hidden}
+ .nav-group{min-width:0}
+ .nav .nav-group-toggle{font-size:13px;padding:10px}
+ .nav-group-items{padding-left:5px}
+ .nav-group-items button{white-space:normal;width:100%;text-align:left}
+ .nav small{display:none}
+}
 </style>
 </head>
 <body>
 <div class="layout">
 <aside class="side"><div class="brand">SMB<span>KDV</span> OS</div><nav class="nav">
-<button class="active" data-view="overview">◈ Обзор</button><small>SMB Manager</small><button data-view="smb-dashboard">◈ Управление SMB</button><button data-view="smb-storages">▤ Хранилища</button><button data-view="smb-disks">▧ Физические диски</button><button data-view="smb-shares">▣ SMB-папки</button><button data-view="smb-users">♙ Пользователи</button><button data-view="smb-groups">♟ Группы</button><button data-view="smb-files">▤ Файловый менеджер</button><small>Система</small><button data-view="services">⚙ Службы</button><button data-view="network">⌁ Сеть</button><button data-view="updates">↻ Обновления</button><button data-view="logs">≡ Журналы</button>
+<div class="nav-group open">
+  <button class="nav-group-toggle" type="button" aria-expanded="true">Система <span>⌄</span></button>
+  <div class="nav-group-items">
+    <button class="active" data-view="overview">◈ Workbench</button>
+    <button data-view="updates">↻ Управление обновлениями</button>
+  </div>
+</div>
+<div class="nav-group">
+  <button class="nav-group-toggle" type="button" aria-expanded="false">Сеть <span>⌄</span></button>
+  <div class="nav-group-items" hidden>
+    <button data-view="network">⌁ Сеть</button>
+  </div>
+</div>
+<div class="nav-group">
+  <button class="nav-group-toggle" type="button" aria-expanded="false">Хранилище <span>⌄</span></button>
+  <div class="nav-group-items" hidden>
+    <button data-view="smb-storages">▤ Хранилища</button>
+    <button data-view="smb-disks">▧ Физические диски</button>
+    <button data-view="smb-shares">▣ Общие папки SMB</button>
+    <button data-view="smb-files">▤ Файловый менеджер</button>
+  </div>
+</div>
+<div class="nav-group">
+  <button class="nav-group-toggle" type="button" aria-expanded="false">Службы <span>⌄</span></button>
+  <div class="nav-group-items" hidden>
+    <button data-view="services">⚙ Системные службы</button>
+    <button data-view="smb-dashboard">◈ Управление SMB</button>
+  </div>
+</div>
+<div class="nav-group">
+  <button class="nav-group-toggle" type="button" aria-expanded="false">Пользователи <span>⌄</span></button>
+  <div class="nav-group-items" hidden>
+    <button data-view="smb-users">♙ Пользователи</button>
+    <button data-view="smb-groups">♟ Группы</button>
+  </div>
+</div>
+<div class="nav-group">
+  <button class="nav-group-toggle" type="button" aria-expanded="false">Диагностика <span>⌄</span></button>
+  <div class="nav-group-items" hidden>
+    <button data-view="logs">≡ Журналы системы</button>
+  </div>
+</div>
 </nav></aside>
 <main>
 <header class="top"><div><div class="eyebrow">Панель управления сервером</div><div class="title" id="hostname">SMBKDV OS</div><div class="sub" id="os">Подключение к серверу…</div></div><div class="pill" id="updated">Ожидание данных</div></header>
 <div id="overviewContent"><section class="grid">
 <div class="card"><h3>Время работы</h3><div class="metric" id="uptime">—</div><div class="hint">С момента последней загрузки</div></div>
+<div class="card"><h3>Процессор</h3><div class="metric" id="cpu">Сбор данных…</div><div class="bar"><i id="cpubar"></i></div><div class="hint" id="cpuhint">Ожидание показаний</div></div>
+<div class="card"><h3>Температура процессора</h3><div class="metric" id="cputemp">Недоступно</div><div class="bar"><i id="cputempbar"></i></div><div class="hint" id="cputemphint">Датчик coretemp</div></div>
 <div class="card"><h3>Оперативная память</h3><div class="metric" id="memory">—</div><div class="bar"><i id="memorybar"></i></div><div class="hint" id="memoryhint">—</div></div>
 <div class="card"><h3>Средняя нагрузка</h3><div class="metric" id="load">—</div><div class="hint">За 1 / 5 / 15 минут</div></div>
 <div class="card"><h3>Сетевые адреса</h3><div class="metric" id="ip">—</div><div class="hint" id="interfaces">—</div></div>
@@ -84,11 +174,41 @@ const $=id=>document.getElementById(id);let token=sessionStorage.getItem("smbkdv
 function fmtBytes(n){if(!n)return"0 Б";const u=["Б","КБ","МБ","ГБ","ТБ"];let i=0;while(n>=1000&&i<u.length-1){n/=1000;i++}return n.toFixed(1)+" "+u[i]}
 function duration(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+" д ":"")+h+" ч "+m+" мин"}
 function state(s){return'<span class="state '+String(s).replace(/[^a-z-]/g,"")+'">'+s+"</span>"}
-function renderDisks(nodes){let rows=[];function walk(list){for(const d of list||[]){if(d.type==="disk"||d.type==="part"){let m=d.mountpoints||[];rows.push([d.path||d.name,fmtBytes(Number(d.size)||0),d.fstype||"—",d.label||"—",m.filter(Boolean).join(", ")||"—",d.model||""]);}walk(d.children)}}walk(nodes);if(!rows.length){$("disks").textContent="Нет данных о накопителях";return} $("disks").innerHTML="<table><thead><tr><th>Устройство</th><th>Размер</th><th>ФС</th><th>Метка</th><th>Точка монтирования</th><th>Модель</th></tr></thead><tbody>"+rows.map(r=>"<tr>"+r.map(v=>"<td>"+String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</td>").join("")+"</tr>").join("")+"</tbody></table>"}
+function renderDisks(nodes){
+ let rows=[];
+ function walk(list){
+  for(const d of list||[]){
+   if(d.type==="disk"||d.type==="part"){
+    let m=d.mountpoints||[];
+    rows.push([d.path||d.name,fmtBytes(Number(d.size)||0),d.fstype||"—",d.label||"—",m.filter(Boolean).join(", ")||"—",d.model||""]);
+   }
+   walk(d.children);
+  }
+ }
+ walk(nodes);
+ if(!rows.length){
+  $("disks").textContent="Нет данных о накопителях";
+  return;
+ }
+ $("disks").innerHTML='<div class="disk-table-wrap"><table><thead><tr><th>Устройство</th><th>Размер</th><th>ФС</th><th>Метка</th><th>Точка монтирования</th><th>Модель</th></tr></thead><tbody>'+
+ rows.map(r=>"<tr>"+r.map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>").join("")+
+ '</tbody></table></div>';
+}
 function render(d){
  $("hostname").textContent=d.hostname;
  $("os").textContent=d.os;
  $("uptime").textContent=duration(d.uptime_seconds);
+ const cpu=d.cpu||{};
+ const cpuPercent=Number.isFinite(cpu.percent)?cpu.percent:null;
+ $("cpu").textContent=cpuPercent===null?"Сбор данных…":cpuPercent.toFixed(1)+"%";
+ $("cpuhint").textContent=(cpu.logical_cores||"—")+" логических ядер · общая загрузка";
+ $("cpubar").style.width=(cpuPercent===null?0:cpuPercent)+"%";
+ $("cpubar").className=cpuPercent>=90?"danger":cpuPercent>=75?"warn":"";
+ const cpuTemp=cpu.temperature&&Number.isFinite(cpu.temperature.celsius)?cpu.temperature.celsius:null;
+ $("cputemp").textContent=cpuTemp===null?"Недоступно":cpuTemp.toFixed(1)+" °C";
+ $("cputemphint").textContent=cpuTemp!==null?"Температура процессора":cpu.temperature?.reason==="invalid_reading"?"Датчик найден, но показание недостоверно":"Датчик температуры не обнаружен";
+ $("cputempbar").style.width=cpuTemp===null?"0%":Math.min(100,cpuTemp)+"%";
+ $("cputempbar").className=cpuTemp>=85?"danger":cpuTemp>=70?"warn":"";
  $("load").textContent=(d.load||[]).join(" / ")||"—";
  $("memory").textContent=fmtBytes(d.memory.used_bytes);
  $("memoryhint").textContent=fmtBytes(d.memory.total_bytes)+" всего · "+fmtBytes(d.memory.available_bytes)+" доступно";
@@ -125,9 +245,15 @@ async function loadDetails(){
     if(!r.ok)throw Error("HTTP "+r.status);
     const d=await r.json();
     const fs=d.filesystems||[], ni=d.network_interfaces||[], units=d.systemd_units||{}, logs=d.recent_logs||[];
+    const fsUsage=fs.map(x=>{
+      const total=Number(x.total_bytes)||0, used=Number(x.used_bytes)||0;
+      const percent=total?Math.min(100,Math.max(0,used/total*100)):0;
+      const level=percent>=90?"danger":percent>=75?"warn":"";
+      return '<div class="fs-usage-item"><div class="fs-usage-head"><span class="fs-usage-name">'+esc(x.mountpoint||x.device)+'</span><strong>'+percent.toFixed(1)+'%</strong></div><div class="fs-usage-meta">'+esc(x.device)+' · '+fmtBytes(used)+' занято из '+fmtBytes(total)+' · '+fmtBytes(x.free_bytes)+' свободно</div><div class="fs-usage-bar"><i class="'+level+'" style="width:'+percent.toFixed(1)+'%"></i></div></div>';
+    }).join("");
     const table=(headers,rows)=>rows.length?'<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<div class="empty">Нет данных</div>';
     $("details").innerHTML=
-      '<h3>Файловые системы</h3>'+table(["Устройство","Точка монтирования","Всего","Занято","Свободно"],fs.map(x=>[x.device,x.mountpoint,fmtBytes(x.total_bytes),fmtBytes(x.used_bytes),fmtBytes(x.free_bytes)]))+
+      '<h3>Использование файловых систем</h3>'+ (fsUsage||'<div class="empty">Нет данных о файловых системах</div>') +'<h3 class="section">Подробности файловых систем</h3>'+table(["Устройство","Точка монтирования","Всего","Занято","Свободно"],fs.map(x=>[x.device,x.mountpoint,fmtBytes(x.total_bytes),fmtBytes(x.used_bytes),fmtBytes(x.free_bytes)]))+
       '<h3 class="section">Сетевые интерфейсы</h3>'+table(["Интерфейс","Состояние","MAC","Адреса"],ni.map(x=>[x.name,x.state,x.mac,(x.addresses||[]).join(", ")]))+
       '<h3 class="section">Системные службы</h3>'+table(["Служба","Состояние"],Object.entries(units))+
       '<h3 class="section">Обновления</h3><p>'+esc(d.available_updates)+' пакетов доступны для обновления. Установка обновлений пока не выполняется из панели.</p>'+
@@ -147,16 +273,101 @@ const api=async(path,method="GET",data=null)=>{
   if(!r.ok)throw Error(result.detail||result.error||("HTTP "+r.status));
   return result;
 };
+const otaApi=async(action,extra={})=>{
+  if(!token)throw Error("Требуется вход");
+  const r=await fetch("/api/updates",{
+    method:"POST",
+    headers:{"X-Admin-Token":token,"Content-Type":"application/json"},
+    body:JSON.stringify({action,...extra}),
+    cache:"no-store"
+  });
+  const raw=await r.text();
+  let result={};
+  try{result=raw?JSON.parse(raw):{}}catch{}
+  if(!r.ok)throw Error(result.error||result.message||("HTTP "+r.status));
+  return result;
+};
+function loadSavedOtaPlan(installedVersion){
+ try{
+  const raw=sessionStorage.getItem("smbkdv-ota-plan");
+  if(!raw)return null;
+  const plan=JSON.parse(raw);
+  if(!plan||typeof plan!=="object"||
+     !/^[0-9a-f]{32}$/.test(plan.plan_id||"")||
+     !/^\d+\.\d+\.\d+$/.test(plan.latest_version||"")||
+     !Number.isSafeInteger(plan.expires_at)||
+     plan.expires_at<=Math.floor(Date.now()/1000)||
+     !installedVersion||plan.installed_version!==installedVersion||
+     !Array.isArray(plan.components)){
+   sessionStorage.removeItem("smbkdv-ota-plan");
+   return null;
+  }
+  return {...plan,ok:true,phase:"prepared",verified:true,archive_verified:true,installable:true};
+ }catch{
+  sessionStorage.removeItem("smbkdv-ota-plan");
+  return null;
+ }
+}
+function saveOtaPlan(plan){
+ const saved={
+  plan_id:plan.plan_id,
+  latest_version:plan.latest_version,
+  installed_version:plan.installed_version,
+  components:plan.components,
+  expires_at:plan.expires_at
+ };
+ sessionStorage.setItem("smbkdv-ota-plan",JSON.stringify(saved));
+ window.__SMBKDV_OTA_PLAN__={...plan};
+}
+function clearOtaPlan(){
+ window.__SMBKDV_OTA_PLAN__=null;
+ sessionStorage.removeItem("smbkdv-ota-plan");
+}
 function table(headers,rows){return rows.length?'<div style="overflow:auto"><table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>':'<div class="empty">Пока нет записей.</div>'}
 function actionButton(label,action,style=""){return '<button data-action="'+esc(action)+'" style="padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);cursor:pointer;'+style+'">'+esc(label)+'</button>'}
 function input(name,label,type="text",placeholder=""){return '<label style="display:grid;gap:4px;color:var(--muted);font-size:12px">'+esc(label)+'<input name="'+esc(name)+'" type="'+type+'" placeholder="'+esc(placeholder)+'" required style="background:#0b1524;border:1px solid var(--line);border-radius:7px;padding:9px;color:var(--text);font:inherit"></label>'}
 function formBox(id,fields,submit){return '<form id="'+id+'" style="display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:12px 0">'+fields.join("")+'<button style="padding:9px 14px;border:0;border-radius:7px;background:var(--accent);color:#061410;font-weight:650;cursor:pointer">'+esc(submit)+'</button></form>'}
+async function loadOtaPanel(aptUpdates){
+ const status=await otaApi("status");
+ const enabled=status.updates_enabled===true;
+ const installedVersion=status.version_known===true?status.installed_version:null;
+ let plan=window.__SMBKDV_OTA_PLAN__||loadSavedOtaPlan(installedVersion);
+ if(plan&&(
+    !installedVersion||
+    plan.installed_version!==installedVersion||
+    !Number.isSafeInteger(plan.expires_at)||
+    plan.expires_at<=Math.floor(Date.now()/1000)
+  )){
+  clearOtaPlan();
+  plan=null;
+ }
+ window.__SMBKDV_OTA_PLAN__=plan;
+ const check=window.__SMBKDV_OTA_CHECK__||null;
+ const updateAvailable=check?.version_known===true&&check?.update_available===true;
+ const components=plan?.components||[];
+ $("viewBody").innerHTML=
+  '<h3>Обновления SMBKDV OS</h3>'+
+  '<p class="hint">Установленная версия: <strong>'+esc(installedVersion||"Не определена")+'</strong></p>'+
+  '<p class="hint">Системные пакеты Debian: <strong>'+esc(aptUpdates??"—")+'</strong> доступны. OTA обновляет компоненты SMBKDV OS отдельно от Debian.</p>'+
+  '<h3 class="section">Состояние механизма обновления</h3>'+
+  '<p>'+(enabled?'<span style="color:var(--good)">Доверенный ключ Ed25519 настроен</span>':'<span class="error">Доверенный ключ обновлений не настроен. OTA недоступно.</span>')+'</p>'+
+  '<p class="hint">'+esc(status.message||"")+'</p>'+
+  (status.version_known===false?'<p class="error">Установленная версия ОС неизвестна. Установка OTA заблокирована.</p>':'')+
+  '<div style="display:flex;flex-wrap:wrap;gap:9px;margin:14px 0">'+
+  '<button type="button" data-ota-action="check" '+(!enabled?'disabled':'')+'>Проверить обновления</button>'+
+  (updateAvailable&&!plan?'<button type="button" data-ota-action="prepare">Загрузить и проверить пакет '+esc(check.latest_version)+'</button>':'')+
+  (plan?'<button type="button" data-ota-action="install">Установить '+esc(plan.latest_version)+'</button>':'')+
+  '</div>'+
+  (check?'<div class="hint">'+esc(check.message||(check.phase==="up_to_date"?"Установлена последняя версия.":check.phase==="version_unknown"?"Версия ОС неизвестна.":"Доступно обновление."))+'</div>':'')+
+  (plan?'<div class="hint"><strong>Подготовлено к установке: '+esc(plan.latest_version)+'</strong><br>Подпись релиза и архив проверены. План действует до '+esc(new Date(plan.expires_at*1000).toLocaleString())+' и может быть использован один раз.<br>Компоненты: '+components.map(esc).join(", ")+'</div>':'')+
+  '<div id="otaResult" class="hint" aria-live="polite"></div>';
+}
 async function loadView(view){
  currentView=view;
  $("overviewContent").classList.toggle("hidden",view!=="overview");
  $("adminview").classList.toggle("hidden",view==="overview");
  navButtons.forEach(b=>b.classList.toggle("active",b.dataset.view===view));
- const titles={storage:"Диски и хранилища",shares:"Общие папки SMB",users:"Пользователи SMB",groups:"Группы SMB",services:"Системные службы",network:"Сеть",updates:"Обновления Debian",logs:"Системный журнал"};
+ const titles={storage:"Диски и хранилища",shares:"Общие папки SMB",users:"Пользователи SMB",groups:"Группы SMB",services:"Системные службы",network:"Сеть",updates:"Управление обновлениями",logs:"Системный журнал"};
  $("viewTitle").textContent=titles[view]||"Управление";
  $("viewBody").innerHTML='<div class="empty">Загрузка…</div>';
  try{
@@ -186,12 +397,27 @@ async function loadView(view){
    $("groupCreate").onsubmit=async e=>{e.preventDefault();try{await api("/api/groups","POST",Object.fromEntries(new FormData(e.target)));await loadView("groups")}catch(x){alert(x.message)}};
    $("memberAdd").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api("/api/groups/"+encodeURIComponent(d.group)+"/members","POST",{username:d.username});await loadView("groups")}catch(x){alert(x.message)}};
   }else if(view==="storage"){
-   const [storages,disks,stats]=await Promise.all([api("/api/storages"),api("/api/disks"),api("/api/storages/stats")]);
+   const [storages,disks,details]=await Promise.all([
+    api("/api/storages"),
+    api("/api/disks"),
+    fetch("/api/details",{headers:{"X-Admin-Token":token},cache:"no-store"})
+     .then(r=>r.ok?r.json():({filesystems:[]}))
+     .catch(()=>({filesystems:[]}))
+   ]);
    const flat=[];const walk=a=>{for(const d of a||[]){flat.push(d);walk(d.children)}};walk(disks.devices||[]);
    const diskRows=flat.map(d=>{const canPrepare=d.type==="disk"&&!(d.children||[]).length&&!d.ro&&!d.rm&&d.serial&&!(d.mountpoints||[]).some(Boolean);const action=canPrepare?'<button data-format-device="'+esc(d.path)+'" data-serial="'+esc(d.serial)+'" data-size="'+esc(d.size)+'" data-majmin="'+esc(d["maj:min"])+'" style="padding:7px 10px;border:1px solid var(--warn);border-radius:7px;background:#302a1d;color:#f3d28a;cursor:pointer">Подготовить ext4</button>':"Только просмотр";return[esc(d.path||d.name),esc(d.model),fmtBytes(d.size||0),esc(d.fstype||d.type||"Обнаружен"),action]});
+   const fs=details.filesystems||[];
+   const fsUsage=fs.map(x=>{
+    const total=Number(x.total_bytes)||0,used=Number(x.used_bytes)||0;
+    const free=Number(x.free_bytes)||0;
+    const percent=total?Math.min(100,Math.max(0,used/total*100)):0;
+    const level=percent>=90?"danger":percent>=75?"warn":"";
+    return '<div class="fs-usage-item"><div class="fs-usage-head"><span class="fs-usage-name">'+esc(x.mountpoint||x.device)+'</span><strong>'+percent.toFixed(1)+'%</strong></div><div class="fs-usage-meta">'+esc(x.device)+' · '+fmtBytes(used)+' занято из '+fmtBytes(total)+' · '+fmtBytes(free)+' свободно</div><div class="fs-usage-bar"><i class="'+level+'" style="width:'+percent.toFixed(1)+'%"></i></div></div>';
+   }).join("");
    $("viewBody").innerHTML='<h3>Подключённые хранилища</h3>'+table(["Имя","Путь","UUID","Файловая система"],(storages||[]).map(s=>[esc(s.name||s.id),esc(s.path||s.mountpoint),esc(s.uuid||""),esc(s.filesystem||"")]))+
    '<h3 class="section">Накопители</h3>'+table(["Устройство","Модель","Размер","Тип / ФС","Действие"],diskRows)+
-   '<h3 class="section">Использование места</h3><pre style="white-space:pre-wrap">'+esc(JSON.stringify(stats,null,2))+'</pre>'+
+   '<h3 class="section">Использование места</h3><div class="fs-usage-list">'+(fsUsage||'<div class="empty">Нет данных о файловых системах</div>')+'</div>'+
+   '<h3 class="section">Подробности файловых систем</h3>'+table(["Устройство","Точка монтирования","Всего","Занято","Свободно"],fs.map(x=>[esc(x.device),esc(x.mountpoint),fmtBytes(x.total_bytes),fmtBytes(x.used_bytes),fmtBytes(x.free_bytes)]))+
    '<p class="hint">Подготовка доступна только для пустого, несъёмного физического диска без разделов и точек монтирования. Перед операцией система повторно проверит серийный номер, размер, системный диск, swap и активные подключения. Все данные на выбранном диске будут уничтожены.</p>';
   }else if(["services","network","updates","logs"].includes(view)){
    const r=await fetch("/api/details",{headers:{"X-Admin-Token":token},cache:"no-store"});
@@ -304,14 +530,97 @@ async function loadView(view){
         : "Только просмотр";
     return [esc(k),state(v),controls];
    }));
-   if(view==="updates")$("viewBody").innerHTML='<h3>Доступные обновления: '+esc(d.available_updates)+'</h3><p class="hint">Список рассчитан через безопасный apt-get -s upgrade. Установка пакетов будет добавлена отдельно с предварительным просмотром и подтверждением.</p>';
+   if(view==="updates")await loadOtaPanel(d.available_updates);
    if(view==="logs")$("viewBody").innerHTML='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto;background:#0b1524;padding:12px;border-radius:8px;font-size:11px">'+(d.recent_logs||[]).map(esc).join("\n")+'</pre>';
   }
  }catch(e){$("viewBody").innerHTML='<div class="error">'+esc(e.message)+'</div>'}
 }
 async function refreshStatus(){const r=await fetch("/api/status",{headers:{"X-Admin-Token":token},cache:"no-store"});if(!r.ok)throw Error("Системная информация недоступна");return r.json()}
-navButtons.forEach(b=>b.addEventListener("click",()=>loadView(b.dataset.view)));
+const navGroups=[...document.querySelectorAll(".nav-group")];
+function setOpenNavGroup(activeGroup){
+ navGroups.forEach(group=>{
+  const active=group===activeGroup;
+  group.classList.toggle("open",active);
+  group.querySelector(".nav-group-items").hidden=!active;
+  group.querySelector(".nav-group-toggle").setAttribute("aria-expanded",String(active));
+ });
+}
+document.querySelectorAll(".nav-group-toggle").forEach(button=>{
+ button.addEventListener("click",()=>{
+  const group=button.closest(".nav-group");
+  setOpenNavGroup(group.classList.contains("open")?null:group);
+ });
+});
+navButtons.forEach(b=>b.addEventListener("click",()=>{
+ setOpenNavGroup(b.closest(".nav-group"));
+ loadView(b.dataset.view);
+}));
 $("viewBody").addEventListener("click",async e=>{
+ const otaButton=e.target.closest("[data-ota-action]");
+ if(otaButton){
+  const action=otaButton.dataset.otaAction;
+  const status=$("otaResult");
+  otaButton.disabled=true;
+  if(status)status.textContent="Выполняется операция…";
+  try{
+   if(action==="check"){
+    clearOtaPlan();
+    const result=await otaApi("check");
+    window.__SMBKDV_OTA_CHECK__=result;
+    if(!result.ok||!result.verified)throw Error(result.error||result.message||"Проверка релиза не пройдена");
+    await loadOtaPanel(null);
+    const resultBox=$("otaResult");
+    if(resultBox){
+     if(result.phase==="version_unknown")resultBox.textContent="Версия ОС неизвестна. Подготовка обновления заблокирована.";
+     else if(result.phase==="up_to_date")resultBox.textContent="Установлена последняя версия SMBKDV OS: "+result.installed_version+".";
+     else if(result.phase==="update_available")resultBox.textContent="Доступно обновление "+result.latest_version+". Для продолжения отдельно нажми «Загрузить и проверить пакет».";
+     else resultBox.textContent=result.message||"Проверка завершена.";
+    }
+   }else if(action==="prepare"){
+    const check=window.__SMBKDV_OTA_CHECK__;
+    if(!check||check.version_known!==true||check.update_available!==true)throw Error("Сначала выполни проверку обновлений.");
+    if(status)status.textContent="Загружаем и проверяем пакет обновления…";
+    const prepared=await otaApi("prepare");
+    if(!prepared.ok||prepared.phase!=="prepared"||prepared.verified!==true||
+       prepared.archive_verified!==true||prepared.installable!==true||
+       !/^[0-9a-f]{32}$/.test(prepared.plan_id||"")||
+       !/^\d+\.\d+\.\d+$/.test(prepared.latest_version||"")||
+       !Number.isSafeInteger(prepared.expires_at)||
+       prepared.expires_at<=Math.floor(Date.now()/1000)||
+       prepared.installed_version!==check.installed_version){
+     throw Error(prepared.error||prepared.message||"Не удалось безопасно подготовить обновление");
+    }
+    saveOtaPlan(prepared);
+    await loadOtaPanel(null);
+    const resultBox=$("otaResult");
+    if(resultBox)resultBox.textContent="Обновление "+prepared.latest_version+" загружено и проверено. Установка ещё не начиналась.";
+   }else if(action==="install"){
+    const plan=window.__SMBKDV_OTA_PLAN__;
+    if(!plan||!plan.installable||!plan.plan_id)throw Error("Нет действующего подготовленного плана. Выполни проверку и подготовку заново.");
+    if(plan.expires_at<=Math.floor(Date.now()/1000)){
+     clearOtaPlan();
+     throw Error("Срок действия подготовленного плана истёк. Подготовь пакет заново.");
+    }
+    const version=prompt("Для подтверждения установки введи версию точно: "+plan.latest_version);
+    if(version===null)return;
+    if(version.trim()!==plan.latest_version)throw Error("Введённая версия не совпадает. Установка отменена.");
+    const result=await otaApi("install",{plan_id:plan.plan_id,confirm_version:version.trim()});
+    if(!result.ok||result.phase!=="installed")throw Error(result.error||result.message||"Установка не завершена");
+    clearOtaPlan();
+    window.__SMBKDV_OTA_CHECK__=null;
+    await loadOtaPanel(null);
+    const resultBox=$("otaResult");
+    if(resultBox)resultBox.textContent="Обновление "+result.version+" установлено. Проверки служб пройдены. Службы: "+(result.services||[]).join(", ");
+   }
+  }catch(x){
+   if(status)status.textContent="Ошибка: "+x.message;
+   else $("viewBody").insertAdjacentHTML("beforeend",'<p class="error">'+esc(x.message)+'</p>');
+  }finally{
+   const current=$("viewBody").querySelector('[data-ota-action="'+action+'"]');
+   if(current)current.disabled=false;
+  }
+  return;
+ }
  const networkButton=e.target.closest("[data-network-action]");
  if(networkButton){
   const action=networkButton.dataset.networkAction;
@@ -413,6 +722,9 @@ function prepareSmbManager(){
  if(!window.__SMBKDV_REACT_ROOT__)throw Error("Не удалось создать React root SMB Manager");
 }
 function ensureSmbManager(){
+ const currentToken=sessionStorage.getItem("smbkdv-token")||"";
+ if(currentToken)localStorage.setItem("smb_token",currentToken);
+ else localStorage.removeItem("smb_token");
  prepareSmbManager();
  if(smbManagerLoaded)return;
  smbManagerLoaded=true;
@@ -438,7 +750,7 @@ loadView=async function(view){
  const page=pages[view]||"dashboard";
  window.__SMBKDV_PENDING_PAGE__=page;
  ensureSmbManager();
- if(window.__SMBKDV_NAVIGATE__)window.__SMBKDV_NAVIGATE__(page);
+ window.dispatchEvent(new CustomEvent("smbkdv:navigate",{detail:page}));
 };
 const smbOriginalLogin=login;
 login=async function(){
@@ -456,6 +768,7 @@ window.addEventListener("smbkdv:auth-changed",()=>{
 window.addEventListener("smbkdv:logout",()=>{
  token="";
  sessionStorage.removeItem("smbkdv-token");
+ localStorage.removeItem("smb_token");
  $("login").classList.remove("hidden");
 });
 if(token)ensureSmbManager();

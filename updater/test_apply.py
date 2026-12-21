@@ -1,0 +1,176 @@
+import tempfile
+import unittest
+
+from pathlib import Path
+
+from updater.apply import ApplyError, apply_update
+
+
+class ApplyUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp.name)
+        self.staging = self.base / "staging"
+        self.root = self.base / "installed"
+        self.backup = self.base / "backup"
+
+        self.staging.mkdir()
+        self.root.mkdir()
+
+        self.old_file = self.root / "opt/smbkdv-dashboard/server.py"
+        self.old_file.parent.mkdir(parents=True)
+        self.old_file.write_text("OLD VERSION", encoding="utf-8")
+
+        self.new_file = self.staging / "dashboard/server.py"
+        self.new_file.parent.mkdir(parents=True)
+        self.new_file.write_text("NEW VERSION", encoding="utf-8")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_successful_update(self):
+        restarted = []
+
+        result = apply_update(
+            self.staging,
+            self.root,
+            self.backup,
+            restart_services=lambda services: restarted.extend(services),
+            health_check=lambda: True,
+        )
+
+        self.assertEqual(self.old_file.read_text(), "NEW VERSION")
+        self.assertIn("smbkdv-dashboard.service", result)
+        self.assertEqual(restarted, result)
+
+        saved = self.backup / "opt/smbkdv-dashboard/server.py"
+        self.assertEqual(saved.read_text(), "OLD VERSION")
+
+    def test_rejects_unapproved_file(self):
+        forbidden = self.staging / "etc/sudoers"
+        forbidden.parent.mkdir()
+        forbidden.write_text("FORBIDDEN", encoding="utf-8")
+
+        with self.assertRaises(ApplyError):
+            apply_update(
+                self.staging,
+                self.root,
+                self.backup,
+                restart_services=lambda services: None,
+                health_check=lambda: True,
+            )
+
+        self.assertEqual(self.old_file.read_text(), "OLD VERSION")
+
+    def test_restart_failure_rolls_back(self):
+        new_path = self.staging / "dashboard/index.html"
+        new_path.write_text("NEW PAGE", encoding="utf-8")
+
+        calls = []
+
+        def restart(services):
+            calls.append(list(services))
+            if len(calls) == 1:
+                raise RuntimeError("simulated restart failure")
+
+        with self.assertRaises(ApplyError):
+            apply_update(
+                self.staging,
+                self.root,
+                self.backup,
+                restart_services=restart,
+                health_check=lambda: True,
+            )
+
+        self.assertEqual(self.old_file.read_text(), "OLD VERSION")
+        self.assertFalse(
+            (self.root / "opt/smbkdv-dashboard/index.html").exists()
+        )
+        self.assertEqual(len(calls), 2)
+
+    def test_health_failure_rolls_back(self):
+        with self.assertRaises(ApplyError):
+            apply_update(
+                self.staging,
+                self.root,
+                self.backup,
+                restart_services=lambda services: None,
+                health_check=lambda: False,
+            )
+
+        self.assertEqual(self.old_file.read_text(), "OLD VERSION")
+
+    def test_commit_callback_runs_after_successful_health_check(self):
+        calls = []
+
+        def health_check():
+            calls.append("health")
+            return True
+
+        def commit():
+            calls.append("commit")
+
+        apply_update(
+            self.staging,
+            self.root,
+            self.backup,
+            restart_services=lambda services: calls.append("restart"),
+            health_check=health_check,
+            commit_callback=commit,
+        )
+
+        self.assertEqual(calls, ["restart", "health", "commit"])
+        self.assertEqual(self.old_file.read_text(), "NEW VERSION")
+
+    def test_commit_callback_failure_rolls_back(self):
+        restart_calls = []
+
+        def restart(services):
+            restart_calls.append(list(services))
+
+        def commit():
+            raise RuntimeError("simulated version commit failure")
+
+        with self.assertRaisesRegex(
+            ApplyError, "simulated version commit failure"
+        ):
+            apply_update(
+                self.staging,
+                self.root,
+                self.backup,
+                restart_services=restart,
+                health_check=lambda: True,
+                commit_callback=commit,
+            )
+
+        self.assertEqual(self.old_file.read_text(), "OLD VERSION")
+        self.assertEqual(len(restart_calls), 2)
+        self.assertFalse(
+            (self.root / "opt/smbkdv-dashboard/server.py").read_text()
+            == "NEW VERSION"
+        )
+
+    def test_new_frontend_asset_is_installed(self):
+        asset = self.staging / (
+            "dashboard/smb-manager-ui/assets/index-test.js"
+        )
+        asset.parent.mkdir(parents=True)
+        asset.write_text("console.log('new')", encoding="utf-8")
+
+        apply_update(
+            self.staging,
+            self.root,
+            self.backup,
+            restart_services=lambda services: None,
+            health_check=lambda: True,
+        )
+
+        installed = (
+            self.root
+            / "opt/smbkdv-dashboard/smb-manager-ui/assets/index-test.js"
+        )
+        self.assertEqual(installed.read_text(), "console.log('new')")
+
+
+if __name__ == "__main__":
+    unittest.main()

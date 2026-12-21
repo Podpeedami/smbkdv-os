@@ -5,6 +5,8 @@ on:
   pull_request:
     branches: [main, feature/live-gtk-installer-boot, feature/installer-backend-preflight, feature/nas-web-dashboard-v2, fix/complete-debian13-provisioning, feature/native-smb-manager-systemd]
     paths:
+      - "VERSION"
+      - "updater/**"
       - "installer/**"
       - "vendor/**"
       - "scripts/**"
@@ -14,6 +16,8 @@ on:
   push:
     branches: [main]
     paths:
+      - "VERSION"
+      - "updater/**"
       - "installer/**"
       - "vendor/**"
       - "scripts/**"
@@ -56,12 +60,32 @@ jobs:
       - name: Test SMBKDV OS dashboard
         run: |
           python3 -m unittest discover -s web -p 'test_*.py'
+      - name: Prepare OTA public key
+        env:
+          OTA_PUBLIC_KEY_PEM: ${{ vars.OTA_PUBLIC_KEY_PEM }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$OTA_PUBLIC_KEY_PEM" || {
+            echo "GitHub Variable OTA_PUBLIC_KEY_PEM is not configured." >&2
+            exit 1
+          }
+          umask 077
+          printf '%s\n' "$OTA_PUBLIC_KEY_PEM" > "$RUNNER_TEMP/ota-public.pem"
+          chmod 644 "$RUNNER_TEMP/ota-public.pem"
+          openssl pkey -pubin -in "$RUNNER_TEMP/ota-public.pem" -text_pub -noout |
+            grep -q "ED25519 Public-Key:" || {
+              echo "OTA_PUBLIC_KEY_PEM must contain an Ed25519 public key." >&2
+              exit 1
+            }
+
       - name: Build Debian 13 live ISO
         run: |
           set -Eeuo pipefail
           docker rm -f smbdkv-live-build >/dev/null 2>&1 || true
           docker run --name smbdkv-live-build --privileged \
             -v "$GITHUB_WORKSPACE:/workspace" \
+            -v "$RUNNER_TEMP/ota-public.pem:/run/secrets/ota-public.pem:ro" \
+            -e OTA_PUBLIC_KEY=/run/secrets/ota-public.pem \
             -w /workspace \
             debian:trixie \
             bash -lc '
@@ -76,6 +100,10 @@ jobs:
           sha256sum "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso" > "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
           cat "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso.sha256"
           ls -lh "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"
+      - name: Remove temporary OTA public key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ota-public.pem"
+
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:

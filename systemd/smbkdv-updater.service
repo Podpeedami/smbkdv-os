@@ -1,0 +1,39 @@
+[Unit]
+Description=SMBKDV OS secure update service
+After=local-fs.target
+Before=smbkdv-dashboard.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/smbkdv-updater
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m updater.daemon
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=smbkdv-updater
+RuntimeDirectoryMode=0700
+StateDirectory=smbkdv-updater
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/smbkdv-updater /opt/smbkdv-dashboard /opt/smb-disk-agent /opt/smb-network-agent /opt/smb-network-config-agent /etc/smbkdv
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=~@mount @raw-io
+
+[Install]
+WantedBy=multi-user.target

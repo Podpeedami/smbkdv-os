@@ -11,12 +11,49 @@ from pathlib import Path
 STATE_FILE = Path(os.getenv("STATE_FILE", "/opt/smbkdv/state/state.json"))
 SAMBA_CONF = Path(os.getenv("SMB_CONF", "/etc/samba/smb.conf"))
 SHARES_CONF = Path(os.getenv("SHARES_CONF", "/etc/samba/shares.conf"))
+DATA_ROOT = Path(os.getenv("DATA_ROOT", "/srv/samba"))
 USER_RE = re.compile(r"^[a-zA-Z0-9._-]{1,32}$")
 GROUP_RE = re.compile(r"^[a-zA-Z0-9._-]{1,32}$")
 
 
 def run(argv: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(argv, check=check, text=True, capture_output=True)
+
+
+def ensure_data_root() -> None:
+    if not DATA_ROOT.is_absolute() or DATA_ROOT == Path("/"):
+        raise SystemExit("Unsafe Samba data root path")
+    if DATA_ROOT.is_symlink():
+        raise SystemExit("Samba data root must not be a symlink")
+    DATA_ROOT.mkdir(parents=True, exist_ok=True)
+    os.chmod(DATA_ROOT, 0o711)
+
+
+def without_homes_section(lines: list[str]) -> list[str]:
+    """Remove Samba's automatic per-user home shares."""
+    result = []
+    skip_homes = False
+
+    for line in lines:
+        section = re.match(r"^\s*\[([^]]+)\]\s*(?:[;#].*)?$", line)
+        if section:
+            skip_homes = section.group(1).strip().lower() == "homes"
+            if skip_homes:
+                continue
+        if not skip_homes:
+            result.append(line)
+
+    return result
+
+
+def ensure_runtime_directories(
+    run_dir: Path = Path("/run/samba"),
+    private_dir: Path = Path("/var/lib/samba/private"),
+) -> None:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(run_dir, 0o755)
+    private_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(private_dir, 0o700)
 
 
 def ensure_samba_config() -> None:
@@ -35,7 +72,7 @@ def ensure_samba_config() -> None:
             "    disable spoolss = yes\n"
             "    log level = 1\n"
         )
-    lines = SAMBA_CONF.read_text().splitlines()
+    lines = without_homes_section(SAMBA_CONF.read_text().splitlines())
     output = []
     in_global = False
     global_found = False
@@ -89,10 +126,8 @@ def ensure_samba_config() -> None:
         ] + output
     SAMBA_CONF.write_text("\n".join(output).rstrip() + "\n")
     SHARES_CONF.touch(exist_ok=True)
-    Path("/srv/samba").mkdir(parents=True, exist_ok=True)
-    Path("/run/samba").mkdir(parents=True, exist_ok=True)
-    Path("/var/lib/samba/private").mkdir(parents=True, exist_ok=True)
-    os.chmod("/var/lib/samba/private", 0o700)
+    ensure_data_root()
+    ensure_runtime_directories()
 
 
 def restore_accounts() -> None:

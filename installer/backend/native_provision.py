@@ -55,110 +55,114 @@ def _replace_source_once(source: str, old: str, new: str, label: str) -> str:
 def _patch_smb_frontend(frontend: Path) -> None:
     main_path = frontend / "src" / "main.jsx"
     css_path = frontend / "src" / "style.css"
+
     if not main_path.is_file() or not css_path.is_file():
         raise RuntimeError("SMB Manager frontend source files are missing")
 
+    def patch_api(text: str, label: str) -> str:
+        old = "const API = '/api';"
+        new = "const API = '/smb-manager/api';"
+        old_count = text.count(old)
+        new_count = text.count(new)
+
+        if old_count == 1 and new_count == 0:
+            return text.replace(old, new, 1)
+        if old_count == 0 and new_count == 1:
+            return text
+        raise RuntimeError(
+            f"SMB Manager frontend patch {label}: "
+            f"expected one original or one patched API declaration "
+            f"(original={old_count}, patched={new_count})"
+        )
+
     main = main_path.read_text(encoding="utf-8")
-    main = _replace_source_once(main, "const API = '/api';", "const API = '/smb-manager/api';", "API proxy")
-    main = main.replace("localStorage.getItem('smb_token')", "sessionStorage.getItem('smbkdv-token')")
-    main = main.replace("localStorage.setItem('smb_token'", "sessionStorage.setItem('smbkdv-token'")
-    main = main.replace("localStorage.removeItem('smb_token')", "sessionStorage.removeItem('smbkdv-token')")
-    if "localStorage.getItem('smb_token')" in main or "localStorage.setItem('smb_token'" in main or "localStorage.removeItem('smb_token')" in main:
-        raise RuntimeError("SMB Manager frontend still contains an independent token store")
+    main = patch_api(main, "main API proxy")
 
-    main = _replace_source_once(
-        main,
-        "      await api('/info');\n\n      onLogin();",
-        "      await api('/info');\n      window.dispatchEvent(new Event('smbkdv:auth-changed'));\n      onLogin();",
-        "login synchronization",
+    login_old = "      await api('/info');\n\n      onLogin();"
+    login_new = (
+        "      await api('/info');\n"
+        "      window.dispatchEvent(new Event('smbkdv:auth-changed'));\n\n"
+        "      onLogin();"
     )
-    main = _replace_source_once(
-        main,
-        "  useEffect(() => {\n    document.body.className = dark ? 'dark' : '';\n    localStorage.setItem('dark', dark ? '1' : '0');\n  }, [dark]);",
-        """  useEffect(() => {
-    window.__SMBKDV_REACT_ROOT__?.classList.toggle('dark', dark);
-    localStorage.setItem('dark', dark ? '1' : '0');
-  }, [dark]);
 
-  useEffect(() => {
-    const allowed = new Set(['dashboard', 'users', 'groups', 'shares', 'files', 'storages', 'disks']);
-    const navigate = (page) => setPage(allowed.has(page) ? page : 'dashboard');
-    window.__SMBKDV_NAVIGATE__ = navigate;
-    const pending = window.__SMBKDV_PENDING_PAGE__;
-    if (pending) {
-      navigate(pending);
-      window.__SMBKDV_PENDING_PAGE__ = null;
-    }
-    return () => {
-      if (window.__SMBKDV_NAVIGATE__ === navigate) delete window.__SMBKDV_NAVIGATE__;
-    };
-  }, []);""",
-        "Shadow DOM theme and navigation",
-    )
-    main = _replace_source_once(
-        main,
-        "  const [authenticated, setAuthenticated] =\n    useState(Boolean(getToken()));",
-        """  const [authenticated, setAuthenticated] =
-    useState(Boolean(getToken()));
+    if "window.dispatchEvent(new Event('smbkdv:auth-changed'));" not in main:
+        main = _replace_source_once(
+            main, login_old, login_new, "login synchronization"
+        )
 
-  useEffect(() => {
-    const syncAuth = () => setAuthenticated(Boolean(getToken()));
-    window.addEventListener('smbkdv:auth-changed', syncAuth);
-    return () => window.removeEventListener('smbkdv:auth-changed', syncAuth);
-  }, []);""",
-        "shared authentication state",
-    )
-    main = _replace_source_once(
-        main,
-        "  function logout() {\n    sessionStorage.removeItem('smbkdv-token');\n    setAuthenticated(false);\n  }",
-        """  function logout() {
-    sessionStorage.removeItem('smbkdv-token');
-    window.dispatchEvent(new Event('smbkdv:logout'));
-    setAuthenticated(false);
-  }""",
-        "logout synchronization",
-    )
-    main = _replace_source_once(
-        main,
-        "createRoot(\n  document.getElementById('root')\n).render(<Root />);",
-        "createRoot(window.__SMBKDV_REACT_ROOT__).render(<Root />);",
-        "React root mount",
-    )
+    if "localStorage.getItem('smb_token')" not in main:
+        raise RuntimeError("SMB Manager token storage is not compatible with dashboard SSO")
+
+    if "window.addEventListener('smbkdv:navigate', navigate);" not in main:
+        raise RuntimeError("SMB Manager navigation event handler is missing")
+
+    if "window.__SMBKDV_REACT_ROOT__ || document.getElementById('root')" not in main:
+        raise RuntimeError("SMB Manager Shadow DOM React root support is missing")
+
+    if "window.addEventListener('smbkdv:logout', syncAuthentication);" not in main:
+        raise RuntimeError("SMB Manager logout synchronization is missing")
+
     main_path.write_text(main, encoding="utf-8")
 
     for component in ("FileManager.jsx", "StoragePage.jsx", "DiskPage.jsx"):
         component_path = frontend / "src" / component
         if not component_path.is_file():
-            raise RuntimeError(f"SMB Manager frontend component is missing: {component}")
+            raise RuntimeError(
+                f"SMB Manager frontend component is missing: {component}"
+            )
+
         component_source = component_path.read_text(encoding="utf-8")
-        component_source = _replace_source_once(
-            component_source, "const API = '/api';", "const API = '/smb-manager/api';",
-            f"{component} API proxy",
-        )
+        component_source = patch_api(component_source, f"{component} API proxy")
+
+        # Embedded components use the dashboard session token.
+        # Keep this replacement idempotent for repeated installer runs.
         component_source = component_source.replace(
-            "localStorage.getItem('smb_token')", "sessionStorage.getItem('smbkdv-token')"
+            "localStorage.getItem('smb_token')",
+            "sessionStorage.getItem('smbkdv-token')",
         ).replace(
-            'localStorage.getItem("smb_token")', 'sessionStorage.getItem("smbkdv-token")'
+            'localStorage.getItem("smb_token")',
+            "sessionStorage.getItem('smbkdv-token')",
         )
-        if "localStorage.getItem('smb_token')" in component_source or 'localStorage.getItem("smb_token")' in component_source:
-            raise RuntimeError(f"{component} still reads an independent token store")
+
+        if "sessionStorage.getItem('smbkdv-token')" not in component_source:
+            raise RuntimeError(
+                f"{component} does not use the shared dashboard token"
+            )
+
+        if "localStorage.getItem" in component_source:
+            raise RuntimeError(
+                f"{component} still contains direct localStorage token access"
+            )
+
         component_path.write_text(component_source, encoding="utf-8")
 
     for page_css in ("StoragePage.css", "DiskPage.css"):
         page_css_path = frontend / "src" / page_css
         if not page_css_path.is_file():
-            raise RuntimeError(f"SMB Manager stylesheet is missing: {page_css}")
+            raise RuntimeError(
+                f"SMB Manager stylesheet is missing: {page_css}"
+            )
+
         page_css_path.write_text(
-            page_css_path.read_text(encoding="utf-8").replace("body.dark", ".dark"),
+            page_css_path.read_text(encoding="utf-8").replace(
+                "body.dark", ".dark"
+            ),
             encoding="utf-8",
         )
 
     css = css_path.read_text(encoding="utf-8")
-    css = _replace_source_once(css, ":root{", ":host{", "Shadow DOM root selector")
-    css = css.replace("body.dark", ".dark")
-    css += """
+    if ":root{" in css:
+        css = _replace_source_once(
+            css, ":root{", ":host{", "Shadow DOM root selector"
+        )
+    elif ":host{" not in css:
+        raise RuntimeError("SMB Manager CSS root selector is missing")
 
-/* SMBKDV OS unified dashboard integration: keep only SMB content in Shadow DOM. */
+    css = css.replace("body.dark", ".dark")
+
+    integration_css = """
+
+/* SMBKDV OS unified dashboard integration */
 .app > .sidebar{display:none!important}
 .app{min-height:0!important;width:100%;display:block!important}
 .app > main{width:100%;min-width:0;margin:0;padding:0}
@@ -179,8 +183,11 @@ def _patch_smb_frontend(frontend: Path) -> None:
   .app .card,.app [class*="Card"]{min-width:0;max-width:100%}
 }
 """
-    css_path.write_text(css, encoding="utf-8")
 
+    if "SMBKDV OS unified dashboard integration" not in css:
+        css += integration_css
+
+    css_path.write_text(css, encoding="utf-8")
 
 def _resolve_frontend_assets(dist: Path, dashboard: Path) -> None:
     index = dist / "index.html"
@@ -225,6 +232,11 @@ def install_native_stack(
     frontend_archive = provisioning / "smb-manager-frontend.tar.gz"
     web_source = provisioning / "web"
     dashboard_unit = provisioning / "smbkdv-dashboard.service"
+    updater_source = provisioning / "updater"
+    updater_unit = provisioning / "smbkdv-updater.service"
+    updater_files = ("__init__.py", "updater.py", "apply.py", "daemon.py")
+    ota_public_key = provisioning / "ota-public.pem"
+    version_source = provisioning / "version"
     network_agent_source = provisioning / "network-agent" / "agent.py"
     network_agent_unit = provisioning / "smb-network-agent.service"
     network_config_source = provisioning / "network-config-agent"
@@ -241,6 +253,9 @@ def install_native_stack(
     wheelhouse = offline / "python"
     if (not archive.is_file() or not frontend_archive.is_file()
             or not web_source.joinpath("server.py").is_file() or not dashboard_unit.is_file()
+            or not updater_unit.is_file()
+            or not updater_source.is_dir()
+            or not all((updater_source / name).is_file() for name in updater_files)
             or not network_agent_source.is_file() or not network_agent_unit.is_file()
             or not all((network_config_source / name).is_file()
                        for name in ("agent.py", "config.py", "transaction.py", "rollback.py"))
@@ -248,6 +263,39 @@ def install_native_stack(
             or not (debian_repo / "Packages.gz").is_file()
             or not wheelhouse.is_dir() or not any(wheelhouse.glob("*.whl"))):
         raise RuntimeError("native SMB Manager provisioning or offline payload is incomplete")
+
+    if version_source.is_symlink() or not version_source.is_file():
+        raise RuntimeError("SMBKDV version payload must be a regular file")
+
+    try:
+        version_text = version_source.read_text(
+            encoding="utf-8", errors="strict"
+        ).strip()
+    except (OSError, UnicodeError) as exc:
+        raise RuntimeError("Unable to read SMBKDV version payload") from exc
+
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version_text):
+        raise RuntimeError("SMBKDV version payload has an invalid version")
+
+    if ota_public_key.is_symlink():
+        raise RuntimeError("OTA public key must not be a symbolic link")
+    if ota_public_key.exists():
+        if not ota_public_key.is_file():
+            raise RuntimeError("OTA public key must be a regular file")
+        try:
+            key_check = subprocess.run(
+                ["openssl", "pkey", "-pubin", "-in", str(ota_public_key),
+                 "-text_pub", "-noout"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError("Unable to validate OTA public key") from exc
+        if key_check.returncode != 0 or "ED25519 Public-Key:" not in key_check.stdout:
+            raise RuntimeError("OTA public key must be a valid Ed25519 PEM public key")
 
     report(42, "Установка пакетов Samba и Python")
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
@@ -373,6 +421,25 @@ def install_native_stack(
     shutil.copy2(dashboard_unit, root / "etc/systemd/system/smbkdv-dashboard.service")
     (dashboard / "server.py").chmod(0o755)
 
+    report(89, "Установка безопасной службы обновлений")
+    updater_target = root / "opt/smbkdv-updater/updater"
+    updater_target.mkdir(parents=True, exist_ok=True)
+    for name in updater_files:
+        shutil.copy2(updater_source / name, updater_target / name)
+        (updater_target / name).chmod(0o644)
+    shutil.copy2(updater_unit, root / "etc/systemd/system/smbkdv-updater.service")
+
+    version_target = root / "etc/smbkdv/version"
+    version_target.parent.mkdir(parents=True, exist_ok=True)
+    version_target.write_text(version_text + "\n", encoding="utf-8")
+    version_target.chmod(0o644)
+
+    if ota_public_key.is_file():
+        ota_key_target = root / "etc/smbkdv/ota-public.pem"
+        ota_key_target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ota_public_key, ota_key_target)
+        ota_key_target.chmod(0o644)
+
     # Allow SSH password login for the installer-created user, never root.
     ssh_config = root / "etc/ssh/sshd_config.d/20-smbkdv-password-auth.conf"
     ssh_config.parent.mkdir(parents=True, exist_ok=True)
@@ -388,7 +455,8 @@ def install_native_stack(
                "ssh.service", "systemd-networkd.service", "systemd-resolved.service",
                "smb-disk-mount-root.service", "smb-disk-agent.service",
                "smb-manager-prepare.service", "smbd.service", "nmbd.service",
-               "smb-manager.service", "smbkdv-dashboard.service",
+               "smb-manager.service", "smbkdv-updater.service",
+               "smbkdv-dashboard.service",
                "smb-network-agent.service",
                "smb-network-config-agent.service",
                "smb-network-config-rollback.timer"])

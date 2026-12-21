@@ -1,0 +1,117 @@
+name: Publish SMBKDV OTA Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: smdkv-ota-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -f VERSION
+          test ! -L VERSION
+          python3 - "$VERSION" <<'PYVERSION'
+          import sys
+          from pathlib import Path
+
+          expected = (sys.argv[1] + "\n").encode("ascii")
+          actual = Path("VERSION").read_bytes()
+          if actual != expected:
+              raise SystemExit(
+                  f"VERSION file does not match release tag: "
+                  f"expected {expected!r}, got {actual!r}"
+              )
+          PYVERSION
+
+      - name: Test OTA implementation
+        run: |
+          python3 -m unittest \
+            updater.test_build_release \
+            updater.test_updater \
+            updater.test_daemon \
+            updater.test_apply \
+            updater.test_apply_security -q
+
+      - name: Prepare frontend npm cache
+        working-directory: vendor/smb-manager/frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Prepare signing keys
+        shell: bash
+        env:
+          OTA_SIGNING_PRIVATE_KEY: ${{ secrets.OTA_SIGNING_PRIVATE_KEY }}
+          OTA_PUBLIC_KEY_PEM: ${{ vars.OTA_PUBLIC_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          test -n "$OTA_SIGNING_PRIVATE_KEY"
+          test -n "$OTA_PUBLIC_KEY_PEM"
+
+          umask 077
+          printf '%s\n' "$OTA_SIGNING_PRIVATE_KEY" > "$RUNNER_TEMP/ota-private.pem"
+          chmod 600 "$RUNNER_TEMP/ota-private.pem"
+
+          printf '%s\n' "$OTA_PUBLIC_KEY_PEM" > "$RUNNER_TEMP/ota-public.pem"
+          chmod 644 "$RUNNER_TEMP/ota-public.pem"
+
+      - name: Build signed OTA package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+
+          python3 updater/build_release.py \
+            --version "$VERSION" \
+            --private-key "$RUNNER_TEMP/ota-private.pem" \
+            --public-key "$RUNNER_TEMP/ota-public.pem" \
+            --output-dir "$RUNNER_TEMP/ota-release"
+
+          test -s "$RUNNER_TEMP/ota-release/manifest.json"
+          test -s "$RUNNER_TEMP/ota-release/manifest.sig"
+          test -s "$RUNNER_TEMP/ota-release/smbkdv-update.tar.gz"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/ota-release/manifest.json" \
+            "$RUNNER_TEMP/ota-release/manifest.sig" \
+            "$RUNNER_TEMP/ota-release/smbkdv-update.tar.gz" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
+
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/ota-private.pem" "$RUNNER_TEMP/ota-public.pem"

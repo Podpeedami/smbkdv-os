@@ -17,13 +17,107 @@ import shutil
 import socket
 import subprocess
 import time
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
 INDEX = ROOT / "index.html"
+FRONTEND_DIST = ROOT.parent / "vendor" / "smb-manager" / "frontend" / "dist"
 SMB_ASSETS = ROOT / "smb-manager-ui" / "assets"
+if not SMB_ASSETS.is_dir() and (FRONTEND_DIST / "assets").is_dir():
+    SMB_ASSETS = FRONTEND_DIST / "assets"
+
+_cpu_lock = threading.Lock()
+_cpu_previous = None
+
+
+def cpu_status() -> dict:
+    global _cpu_previous
+
+    try:
+        line = next(
+            item for item in Path("/proc/stat").read_text().splitlines()
+            if item.startswith("cpu ")
+        )
+        values = [int(value) for value in line.split()[1:]]
+        total = sum(values)
+        idle = values[3] + (values[4] if len(values) > 4 else 0)
+    except (OSError, ValueError, IndexError, StopIteration):
+        return {"percent": None, "logical_cores": os.cpu_count() or 1}
+
+    with _cpu_lock:
+        previous = _cpu_previous
+        _cpu_previous = (total, idle)
+
+    percent = None
+    if previous is not None:
+        delta_total = total - previous[0]
+        delta_idle = idle - previous[1]
+        if delta_total > 0 and 0 <= delta_idle <= delta_total:
+            percent = round(
+                max(0, min(100, (delta_total - delta_idle) / delta_total * 100)),
+                1,
+            )
+
+    return {
+        "percent": percent,
+        "logical_cores": os.cpu_count() or 1,
+        "temperature": cpu_temperature_status(),
+    }
+
+
+
+def cpu_temperature_status(base: Path | None = None) -> dict:
+    """Read a plausible CPU package temperature from supported hwmon sensors."""
+    base = base or Path("/sys/class/hwmon")
+    invalid_source = None
+
+    try:
+        for hwmon in base.glob("hwmon*"):
+            try:
+                sensor = (hwmon / "name").read_text().strip()
+
+                if sensor == "coretemp":
+                    candidates = []
+                    for label_file in hwmon.glob("temp*_label"):
+                        if label_file.read_text().strip() == "Package id 0":
+                            candidates.append(
+                                hwmon / (label_file.name.removesuffix("_label") + "_input")
+                            )
+                elif sensor == "k10temp":
+                    candidates = [hwmon / "temp1_input"]
+                else:
+                    continue
+
+                for input_file in candidates:
+                    raw = int(input_file.read_text().strip())
+                    temperature = raw / 1000
+
+                    # Reject implausibly low readings (including the 2.5 C
+                    # values reported by some older AMD sensors) and bad highs.
+                    if 10 <= temperature <= 120:
+                        return {
+                            "celsius": round(temperature, 1),
+                            "source": sensor,
+                            "reason": None,
+                        }
+
+                    invalid_source = sensor
+            except (OSError, ValueError):
+                continue
+    except OSError:
+        pass
+
+    if invalid_source:
+        return {
+            "celsius": None,
+            "source": invalid_source,
+            "reason": "invalid_reading",
+        }
+
+    return {"celsius": None, "source": None, "reason": "not_found"}
 
 
 def command(argv: list[str], timeout: float = 4.0) -> str:
@@ -110,6 +204,7 @@ def system_status() -> dict:
         "hostname": socket.gethostname(),
         "os": os_name,
         "uptime_seconds": uptime_seconds,
+        "cpu": cpu_status(),
         "load": load,
         "memory": {
             "total_bytes": mem_total,
@@ -177,6 +272,112 @@ def network_config_request(agent_path: str, data: dict) -> tuple[int, dict]:
     finally:
         if sock is not None:
             sock.close()
+
+
+
+UPDATER_SOCKET = "/run/smbkdv-updater/updater.sock"
+UPDATER_ACTIONS = {"status", "check", "prepare", "install"}
+
+
+def updater_socket_request(data: dict) -> tuple[int, dict]:
+    """Send one bounded request to the local OTA updater over its Unix socket."""
+    if not isinstance(data, dict):
+        return 400, {"error": "invalid_request"}
+
+    action = data.get("action")
+    if not isinstance(action, str) or action not in UPDATER_ACTIONS:
+        return 400, {"error": "unsupported_action"}
+
+    expected_fields = (
+        {"action", "plan_id", "confirm_version"}
+        if action == "install" else {"action"}
+    )
+    if set(data) != expected_fields:
+        return 400, {"error": "invalid_request_fields"}
+
+    if action == "install":
+        plan_id = data.get("plan_id")
+        version = data.get("confirm_version")
+        if not isinstance(plan_id, str) or not re.fullmatch(r"[0-9a-f]{32}", plan_id):
+            return 400, {"error": "invalid_plan_id"}
+        if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+            return 400, {"error": "invalid_confirmation_version"}
+
+    payload = json.dumps(data, separators=(",", ":")).encode("utf-8") + b"\n"
+    if len(payload) > 8192:
+        return 400, {"error": "request_too_large"}
+
+    timeout = 300.0 if action in {"prepare", "install"} else 10.0
+    sock = None
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
+        sock.connect(UPDATER_SOCKET)
+        sock.sendall(payload)
+
+        response = bytearray()
+        while len(response) <= 65536:
+            chunk = sock.recv(min(4096, 65537 - len(response)))
+            if not chunk:
+                break
+            response.extend(chunk)
+
+        if len(response) > 65536 or not response.endswith(b"\n"):
+            return 502, {"error": "invalid_updater_response"}
+        if response.count(b"\n") != 1:
+            return 502, {"error": "invalid_updater_response"}
+
+        result = json.loads(response[:-1].decode("utf-8"))
+        if not isinstance(result, dict):
+            return 502, {"error": "invalid_updater_response"}
+        return 200, result
+    except (OSError, socket.timeout):
+        return 503, {"error": "updater_unavailable"}
+    except (UnicodeError, ValueError, TypeError):
+        return 502, {"error": "invalid_updater_response"}
+    finally:
+        if sock is not None:
+            sock.close()
+
+
+def handle_updater_action(handler: BaseHTTPRequestHandler) -> bool:
+    """Authenticate dashboard requests and proxy only fixed OTA actions."""
+    if urlparse(handler.path).path != "/api/updates":
+        return False
+
+    expected = os.environ.get("ADMIN_TOKEN", "")
+    supplied = handler.headers.get("X-Admin-Token", "")
+    if not expected or not hmac.compare_digest(supplied, expected):
+        handler.send_bytes(
+            401, "application/json; charset=utf-8",
+            b'{"error":"unauthorized"}',
+        )
+        return True
+
+    try:
+        length_text = handler.headers.get("Content-Length", "")
+        if not length_text.isdigit():
+            raise ValueError("invalid content length")
+        length = int(length_text)
+        if length < 1 or length > 8192:
+            raise ValueError("invalid request size")
+        data = json.loads(handler.rfile.read(length).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("request must be an object")
+    except (ValueError, UnicodeError, json.JSONDecodeError):
+        handler.send_bytes(
+            400, "application/json; charset=utf-8",
+            b'{"error":"invalid_request"}',
+        )
+        return True
+
+    status, result = updater_socket_request(data)
+    handler.send_bytes(
+        status,
+        "application/json; charset=utf-8",
+        json.dumps(result, ensure_ascii=False).encode("utf-8"),
+    )
+    return True
 
 
 def handle_network_config_action(handler: BaseHTTPRequestHandler) -> bool:
@@ -377,27 +578,41 @@ SMB_ROUTES = {
 }
 
 
-def smb_query_allowed(method: str, upstream_path: str) -> bool:
-    return (method, upstream_path) in {
+def smb_query_allowed(method: str, upstream_path: str, query: str = "") -> bool:
+    if (method, upstream_path) in {
         ("GET", "/api/files/list"),
         ("GET", "/api/files/download"),
         ("POST", "/api/files/upload"),
         ("DELETE", "/api/files/delete"),
-    }
+    }:
+        return True
+
+    if method == "GET" and re.fullmatch(
+        r"/api/shares/[A-Za-z0-9._-]{1,64}/acl", upstream_path
+    ):
+        return query in {"recursive=true", "recursive=false"}
+
+    return False
 
 
 def proxy_smb_api(handler: BaseHTTPRequestHandler, method: str) -> bool:
     parsed = urlparse(handler.path)
+    direct_api = False
     if parsed.path.startswith("/smb-manager/api/"):
         upstream_path = parsed.path[len("/smb-manager"):]
     elif parsed.path.startswith("/api/smb/"):
         upstream_path = parsed.path[len("/api/smb"):]
+    elif parsed.path.startswith("/api/"):
+        upstream_path = parsed.path
+        direct_api = True
     else:
         return False
 
     allowed = any(pattern.fullmatch(upstream_path) for pattern in SMB_ROUTES.get(method, ()))
-    query_allowed = smb_query_allowed(method, upstream_path)
+    query_allowed = smb_query_allowed(method, upstream_path, parsed.query)
     if not allowed or (parsed.query and not query_allowed):
+        if direct_api:
+            return False
         handler.send_bytes(404, "application/json; charset=utf-8", b'{"error":"unsupported endpoint"}')
         return True
 
@@ -452,6 +667,35 @@ def proxy_smb_api(handler: BaseHTTPRequestHandler, method: str) -> bool:
         return True
     handler.send_bytes(status, response_type, payload)
     return True
+
+
+def dashboard_index_bytes() -> bytes:
+    page = INDEX.read_bytes()
+    js_placeholder = b"__SMB_MANAGER_JS_ASSET__"
+    css_placeholder = b"__SMB_MANAGER_CSS_ASSET__"
+
+    if js_placeholder not in page and css_placeholder not in page:
+        return page
+
+    markup = (FRONTEND_DIST / "index.html").read_text(encoding="utf-8")
+    js_matches = re.findall(r'<script[^>]+src="([^"]+[.]js)"', markup)
+    css_matches = re.findall(r'<link[^>]+href="([^"]+[.]css)"', markup)
+
+    if len(js_matches) != 1 or len(css_matches) != 1:
+        raise RuntimeError("Не удалось определить JS/CSS assets SMB Manager")
+
+    js_name = Path(js_matches[0]).name
+    css_name = Path(css_matches[0]).name
+    if not (SMB_ASSETS / js_name).is_file() or not (SMB_ASSETS / css_name).is_file():
+        raise RuntimeError("Собранные JS/CSS assets SMB Manager не найдены")
+
+    if page.count(js_placeholder) != 1 or page.count(css_placeholder) != 1:
+        raise RuntimeError("Некорректные placeholders SMB Manager в dashboard")
+
+    return (
+        page.replace(js_placeholder, js_name.encode("utf-8"))
+            .replace(css_placeholder, css_name.encode("utf-8"))
+    )
 
 
 def serve_smb_asset(handler: BaseHTTPRequestHandler, path: str) -> bool:
@@ -607,6 +851,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if handle_network_config_action(self):
             return
+        if handle_updater_action(self):
+            return
         if not proxy_smb_api(self, "POST"):
             self.send_bytes(404, "text/plain; charset=utf-8", b"not found\n")
 
@@ -629,7 +875,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/":
             try:
-                self.send_bytes(200, "text/html; charset=utf-8", INDEX.read_bytes())
+                self.send_bytes(200, "text/html; charset=utf-8", dashboard_index_bytes())
             except OSError:
                 self.send_bytes(500, "text/plain; charset=utf-8", b"Dashboard UI is missing\n")
             return

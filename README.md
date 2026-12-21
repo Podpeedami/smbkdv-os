@@ -139,3 +139,47 @@ python3 -m compileall -q installer network-agent network-config-agent vendor/smb
 Published releases and ISO assets are available on the [GitHub Releases page](https://github.com/Podpeedami/smbkdv-os/releases).
 
 Always verify the SHA256 checksum of a downloaded ISO before installation.
+
+## OTA updates
+
+SMBKDV OS includes an OTA updater for distributing updates to supported SMBKDV OS components independently of Debian package updates.
+
+The updater is managed by `smbkdv-updater.service` and communicates with the dashboard through a restricted local Unix socket.
+
+### Update process
+
+The dashboard provides three operations:
+
+1. **Check** — check available SMBKDV OS releases.
+2. **Prepare** — download the release manifest, signature and update archive; verify them before staging.
+3. **Install** — explicitly confirm and install the prepared update.
+
+### Update security
+
+- Release manifests are signed using Ed25519.
+- The installed system verifies signatures using its trusted public key.
+- The update archive is checked against the SHA-256 digest in the signed manifest.
+- Archive extraction and installation paths are validated.
+- Existing files are backed up before replacement.
+- Updated services and dashboard health are checked after installation.
+- Rollback handling is provided for failed installations or health checks.
+
+The OTA signing private key is not stored in the repository.
+
+### Publishing OTA releases
+
+The `.github/workflows/publish-ota.yml` workflow publishes OTA packages when a `v*` tag is pushed. The tag must use `vMAJOR.MINOR.PATCH` and match the repository's `VERSION` file.
+
+The workflow uses the GitHub Actions secret `OTA_SIGNING_PRIVATE_KEY` and variable `OTA_PUBLIC_KEY_PEM`.
+
+Each release contains:
+
+- `manifest.json` — update metadata and archive digest.
+- `manifest.sig` — Ed25519 signature.
+- `smbkdv-update.tar.gz` — update archive.
+
+The separate `.github/workflows/validate-ota-keys.yml` workflow validates the configured signing key pair.
+
+### OTA and Debian updates are separate
+
+OTA updates deliver supported SMBKDV OS components. Debian package updates are separate. The dashboard can preview available Debian package updates using `apt-get -s upgrade`, but installing them from the dashboard is not currently supported.

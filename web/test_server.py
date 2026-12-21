@@ -248,6 +248,18 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(module.smb_query_allowed("POST", "/api/files/upload"))
         self.assertTrue(module.smb_query_allowed("DELETE", "/api/files/delete"))
         self.assertFalse(module.smb_query_allowed("POST", "/api/users"))
+        self.assertTrue(module.smb_query_allowed(
+            "GET", "/api/shares/tt/acl", "recursive=true"
+        ))
+        self.assertTrue(module.smb_query_allowed(
+            "GET", "/api/shares/tt/acl", "recursive=false"
+        ))
+        self.assertFalse(module.smb_query_allowed(
+            "GET", "/api/shares/tt/acl", "unexpected=true"
+        ))
+        self.assertFalse(module.smb_query_allowed(
+            "POST", "/api/shares/tt/acl", "recursive=true"
+        ))
 
 
     def test_smb_asset_serving_is_confined_to_asset_directory(self):
@@ -309,6 +321,222 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("smbd.service", details["systemd_units"])
         self.assertEqual(details["recent_logs"], [])
         self.assertEqual(details["available_updates"], 0)
+
+
+
+    def test_updater_action_requires_admin_token(self):
+        class Handler:
+            path = "/api/updates"
+            headers = {}
+            response = None
+            def send_bytes(self, status, content_type, body):
+                self.response = (status, content_type, body)
+
+        handler = Handler()
+        with (patch.dict(module.os.environ, {"ADMIN_TOKEN": "secret"}),
+             patch.object(module, "updater_socket_request") as request):
+            self.assertTrue(module.handle_updater_action(handler))
+
+        self.assertEqual(handler.response[0], 401)
+        request.assert_not_called()
+
+    def test_updater_action_forwards_authenticated_status(self):
+        raw = b'{"action":"status"}'
+
+        class Handler:
+            path = "/api/updates"
+            headers = {
+                "X-Admin-Token": "secret",
+                "Content-Length": str(len(raw)),
+            }
+            rfile = io.BytesIO(raw)
+            response = None
+            def send_bytes(self, status, content_type, body):
+                self.response = (status, content_type, body)
+
+        handler = Handler()
+        with (patch.dict(module.os.environ, {"ADMIN_TOKEN": "secret"}),
+             patch.object(
+                 module, "updater_socket_request",
+                 return_value=(200, {"ok": True, "updates_enabled": False}),
+             ) as request):
+            self.assertTrue(module.handle_updater_action(handler))
+
+        request.assert_called_once_with({"action": "status"})
+        self.assertEqual(handler.response[0], 200)
+        self.assertFalse(json.loads(handler.response[2])["updates_enabled"])
+
+    def test_updater_action_rejects_invalid_json(self):
+        class Handler:
+            path = "/api/updates"
+            headers = {
+                "X-Admin-Token": "secret",
+                "Content-Length": "1",
+            }
+            rfile = io.BytesIO(b"{")
+            response = None
+            def send_bytes(self, status, content_type, body):
+                self.response = (status, content_type, body)
+
+        handler = Handler()
+        with (patch.dict(module.os.environ, {"ADMIN_TOKEN": "secret"}),
+             patch.object(module, "updater_socket_request") as request):
+            self.assertTrue(module.handle_updater_action(handler))
+
+        self.assertEqual(handler.response[0], 400)
+        request.assert_not_called()
+
+    def test_updater_action_ignores_unknown_route(self):
+        class Handler:
+            path = "/api/updates/other"
+            headers = {}
+
+        self.assertFalse(module.handle_updater_action(Handler()))
+
+    def test_updater_socket_request_rejects_invalid_actions_and_fields(self):
+        invalid_requests = [
+            {"action": []},
+            {"action": "unknown"},
+            {"action": "status", "extra": True},
+            {"action": "install", "plan_id": "bad", "confirm_version": "1.2.3"},
+            {"action": "install", "plan_id": "a" * 32, "confirm_version": "1.2"},
+        ]
+
+        with patch.object(module.socket, "socket") as socket_factory:
+            for request in invalid_requests:
+                with self.subTest(request=request):
+                    status, result = module.updater_socket_request(request)
+                    self.assertEqual(status, 400)
+                    self.assertIn("error", result)
+
+        socket_factory.assert_not_called()
+
+    def test_updater_socket_request_sends_valid_install_protocol(self):
+        class FakeSocket:
+            def __init__(self):
+                self.sent = b""
+                self.response = b'{"ok":true,"phase":"installed"}\n'
+                self.timeout = None
+                self.closed = False
+
+            def settimeout(self, value):
+                self.timeout = value
+
+            def connect(self, address):
+                self.address = address
+
+            def sendall(self, payload):
+                self.sent += payload
+
+            def recv(self, size):
+                result, self.response = self.response, b""
+                return result
+
+            def close(self):
+                self.closed = True
+
+        fake = FakeSocket()
+        request = {
+            "action": "install",
+            "plan_id": "a" * 32,
+            "confirm_version": "1.2.3",
+        }
+
+        with patch.object(module.socket, "socket", return_value=fake):
+            status, result = module.updater_socket_request(request)
+
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"])
+        self.assertEqual(json.loads(fake.sent.decode("utf-8")), request)
+        self.assertTrue(fake.sent.endswith(b"\n"))
+        self.assertEqual(fake.timeout, 300.0)
+        self.assertTrue(fake.closed)
+
+
+    def test_updater_socket_request_rejects_malformed_responses(self):
+        invalid_responses = [
+            b'{"ok":true}\nextra',
+            b'{"ok":true}\n{"ok":false}\n',
+            b'not-json\n',
+            b'[]\n',
+            b'{"ok":true}',
+        ]
+
+        for raw_response in invalid_responses:
+            with self.subTest(response=raw_response):
+                class FakeSocket:
+                    def __init__(self):
+                        self.response = raw_response
+
+                    def settimeout(self, value):
+                        pass
+
+                    def connect(self, address):
+                        pass
+
+                    def sendall(self, payload):
+                        pass
+
+                    def recv(self, size):
+                        result, self.response = self.response, b""
+                        return result
+
+                    def close(self):
+                        pass
+
+                with patch.object(
+                    module.socket, "socket", return_value=FakeSocket()
+                ):
+                    status, result = module.updater_socket_request(
+                        {"action": "status"}
+                    )
+
+                self.assertEqual(status, 502)
+                self.assertEqual(
+                    result, {"error": "invalid_updater_response"}
+                )
+
+
+class CpuTemperatureTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def sensor(self, name, value, label=None):
+        hwmon = self.base / "hwmon0"
+        hwmon.mkdir(exist_ok=True)
+        (hwmon / "name").write_text(name)
+        (hwmon / "temp1_input").write_text(str(value))
+        if label:
+            (hwmon / "temp1_label").write_text(label)
+        return hwmon
+
+    def test_reads_intel_package_temperature(self):
+        self.sensor("coretemp", 42000, "Package id 0")
+        result = module.cpu_temperature_status(self.base)
+        self.assertEqual(result["celsius"], 42.0)
+        self.assertEqual(result["source"], "coretemp")
+
+    def test_reads_amd_k10temp_when_value_is_plausible(self):
+        self.sensor("k10temp", 45500)
+        result = module.cpu_temperature_status(self.base)
+        self.assertEqual(result["celsius"], 45.5)
+        self.assertEqual(result["source"], "k10temp")
+
+    def test_rejects_implausibly_low_amd_reading(self):
+        self.sensor("k10temp", 2750)
+        result = module.cpu_temperature_status(self.base)
+        self.assertIsNone(result["celsius"])
+        self.assertEqual(result["reason"], "invalid_reading")
+
+    def test_reports_missing_sensor(self):
+        result = module.cpu_temperature_status(self.base)
+        self.assertIsNone(result["celsius"])
+        self.assertEqual(result["reason"], "not_found")
+
 
 if __name__ == "__main__":
     unittest.main()

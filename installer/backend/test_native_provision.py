@@ -19,11 +19,23 @@ class NativeProvisionTests(unittest.TestCase):
         (self.root / "etc/systemd/system").mkdir(parents=True)
         self.provisioning = self.base / "provisioning"
         self.provisioning.mkdir()
+        (self.provisioning / "version").write_text("0.1.0\n", encoding="utf-8")
         self.web = self.provisioning / "web"
         self.web.mkdir()
         (self.web / "server.py").write_text("# dashboard\n")
         (self.web / "index.html").write_text("<html>__SMB_MANAGER_JS_ASSET__ __SMB_MANAGER_CSS_ASSET__</html>\n")
         (self.provisioning / "smbkdv-dashboard.service").write_text("[Service]\nExecStart=/usr/bin/python3 /opt/smbkdv-dashboard/server.py --port 80\n")
+
+        updater_source = self.provisioning / "updater"
+        updater_source.mkdir()
+        repo_updater = Path(__file__).parents[2] / "updater"
+        for name in ("__init__.py", "updater.py", "apply.py", "daemon.py"):
+            shutil.copy2(repo_updater / name, updater_source / name)
+        shutil.copy2(
+            Path(__file__).parents[2] / "systemd" / "smbkdv-updater.service",
+            self.provisioning / "smbkdv-updater.service",
+        )
+
         network_agent_dir = self.provisioning / "network-agent"
         network_agent_dir.mkdir()
         (network_agent_dir / "agent.py").write_text("#!/usr/bin/env python3\n")
@@ -78,18 +90,43 @@ function App() {
     document.body.className = dark ? 'dark' : '';
     localStorage.setItem('dark', dark ? '1' : '0');
   }, [dark]);
+
+  useEffect(() => {
+    const navigate = (event) => {
+      const next = event.detail;
+      if (['dashboard', 'users', 'groups', 'shares'].includes(next)) {
+        setPage(next);
+      }
+    };
+    window.addEventListener('smbkdv:navigate', navigate);
+    return () => window.removeEventListener('smbkdv:navigate', navigate);
+  }, []);
 }
 function Root() {
   const [authenticated, setAuthenticated] =
     useState(Boolean(getToken()));
+
+  useEffect(() => {
+    const syncAuthentication = () => {
+      setAuthenticated(Boolean(getToken()));
+    };
+    window.addEventListener('smbkdv:auth-changed', syncAuthentication);
+    window.addEventListener('smbkdv:logout', syncAuthentication);
+    return () => {
+      window.removeEventListener('smbkdv:auth-changed', syncAuthentication);
+      window.removeEventListener('smbkdv:logout', syncAuthentication);
+    };
+  }, []);
+
   function logout() {
     localStorage.removeItem('smb_token');
     setAuthenticated(false);
+    window.dispatchEvent(new Event('smbkdv:logout'));
   }
 }
-createRoot(
-  document.getElementById('root')
-).render(<Root />);
+const mountNode = window.__SMBKDV_REACT_ROOT__ || document.getElementById('root');
+if (!mountNode) throw new Error('SMB Manager React root not found');
+createRoot(mountNode).render(<Root />);
 """,
             "frontend/src/style.css": ":root{color-scheme:dark} body.dark .app{color:white}\n",
             "frontend/src/FileManager.jsx": "const API = '/api'; function token(){return localStorage.getItem('smb_token') || '';}\n",
@@ -153,6 +190,20 @@ createRoot(
             run=run, progress=lambda percent, message: events.append(percent),
         )
 
+        installed_version = self.root / "etc/smbkdv/version"
+        self.assertEqual(
+            installed_version.read_text(encoding="utf-8"),
+            "0.1.0\n",
+        )
+        self.assertEqual(
+            installed_version.stat().st_mode & 0o777,
+            0o644,
+        )
+
+        self.assertFalse(
+            (self.root / "etc/smbkdv/ota-public.pem").exists()
+        )
+
         package_install = next(call for call in calls if call[:3] == ["chroot", str(self.root), "apt-get"] and "install" in call)
         self.assertIn("samba", package_install)
         self.assertIn("python3-venv", package_install)
@@ -181,13 +232,46 @@ createRoot(
         self.assertFalse(any("docker" in str(arg).lower() for arg in enable_call))
         self.assertIn("systemd-networkd.service", enable_call)
         self.assertIn("systemd-resolved.service", enable_call)
+        self.assertIn("smbkdv-updater.service", enable_call)
+        installed_updater = self.root / "opt/smbkdv-updater/updater"
+        updater_files = ("__init__.py", "updater.py", "apply.py", "daemon.py")
+        repo_updater = Path(__file__).parents[2] / "updater"
+        self.assertEqual(
+            {path.name for path in installed_updater.iterdir()},
+            set(updater_files),
+        )
+        for name in updater_files:
+            with self.subTest(updater_file=name):
+                self.assertTrue((installed_updater / name).is_file(), name)
+                self.assertEqual(
+                    (installed_updater / name).read_bytes(),
+                    (repo_updater / name).read_bytes(),
+                    f"{name} differs from repository source",
+                )
+        self.assertTrue(
+            (self.root / "etc/systemd/system/smbkdv-updater.service").is_file()
+        )
         self.assertNotIn("systemd-networkd-wait-online.service", enable_call)
+
+        updater_unit = (
+            Path(__file__).parents[2] / "systemd" / "smbkdv-updater.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ProtectSystem=strict", updater_unit)
+        self.assertIn("ReadWritePaths=/var/lib/smbkdv-updater", updater_unit)
+        self.assertIn("/etc/smbkdv", updater_unit.split("ReadWritePaths=", 1)[1].splitlines()[0])
+        self.assertIn(
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+            updater_unit,
+        )
+        self.assertIn("NoNewPrivileges=yes", updater_unit)
+        self.assertIn("CapabilityBoundingSet=", updater_unit)
 
         dashboard_unit = (
             Path(__file__).parents[2] / "systemd" / "smbkdv-dashboard.service"
         ).read_text(encoding="utf-8")
         self.assertNotIn("network-online.target", dashboard_unit)
-        self.assertIn("After=smb-disk-agent.service smb-manager.service", dashboard_unit)
+        self.assertIn("After=smbkdv-updater.service smb-disk-agent.service smb-manager.service", dashboard_unit)
+        self.assertIn("Wants=smb-manager.service smbkdv-updater.service", dashboard_unit)
 
 
         ssh_config = self.root / "etc/ssh/sshd_config.d/20-smbkdv-password-auth.conf"
@@ -213,9 +297,9 @@ createRoot(
         self.assertIn("@media(max-width:680px)", dashboard_source_html)
         self.assertIn(".nav button{flex:0 0 auto", dashboard_source_html)
         self.assertTrue((dashboard / "smb-manager-ui/assets/index-test.js").is_file())
-        self.assertIn("smbkdv-token", self.patched_main)
+        self.assertIn("localStorage.getItem('smb_token')", self.patched_main)
         self.assertIn("/smb-manager/api", self.patched_main)
-        self.assertIn("__SMBKDV_NAVIGATE__", self.patched_main)
+        self.assertIn("smbkdv:navigate", self.patched_main)
         self.assertIn(":host{", self.patched_css)
         self.assertIn(".dark .app", self.patched_css)
         self.assertIn("@media(max-width:720px)", self.patched_css)
@@ -255,6 +339,159 @@ createRoot(
         self.assertIn("--host 127.0.0.1 --port 8082", manager_unit)
         self.assertTrue(any("smb-manager.service" in call for call in calls))
         self.assertIn(98, events)
+
+    def test_installs_valid_ota_public_key_with_read_only_permissions(self):
+        private_key = self.base / "ota-test-private.pem"
+        public_key = self.provisioning / "ota-public.pem"
+
+        subprocess.run(
+            [
+                "openssl", "genpkey", "-algorithm", "ED25519",
+                "-out", str(private_key),
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        subprocess.run(
+            [
+                "openssl", "pkey", "-in", str(private_key),
+                "-pubout", "-out", str(public_key),
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+        expected_public_key = public_key.read_bytes()
+
+        def run(argv, **kwargs):
+            if argv[0] == "tar":
+                return subprocess.run(argv, **kwargs)
+            return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+        password_hash = "$6$rounds=5000$salt$" + "a" * 86
+        install_native_stack(
+            self.root, self.provisioning, "admin", password_hash,
+            run=run,
+        )
+
+        installed_key = self.root / "etc/smbkdv/ota-public.pem"
+        self.assertTrue(installed_key.is_file())
+        self.assertEqual(installed_key.read_bytes(), expected_public_key)
+        self.assertEqual(installed_key.stat().st_mode & 0o777, 0o644)
+        self.assertFalse(
+            (self.root / "etc/smbkdv/ota-private.pem").exists()
+        )
+
+    def test_rejects_missing_version_payload(self):
+        (self.provisioning / "version").unlink()
+
+        password_hash = "$6$rounds=5000$salt$" + "a" * 86
+        with self.assertRaisesRegex(RuntimeError, "version payload must be a regular file"):
+            install_native_stack(
+                self.root, self.provisioning, "admin", password_hash,
+                run=lambda argv, **kwargs: SimpleNamespace(
+                    stdout="", stderr="", returncode=0
+                ),
+            )
+
+        self.assertFalse((self.root / "etc/smbkdv/version").exists())
+
+    def test_rejects_invalid_version_payload(self):
+        (self.provisioning / "version").write_text(
+            "0.1.invalid\\n", encoding="utf-8"
+        )
+
+        password_hash = "$6$rounds=5000$salt$" + "a" * 86
+        with self.assertRaisesRegex(RuntimeError, "version payload has an invalid version"):
+            install_native_stack(
+                self.root, self.provisioning, "admin", password_hash,
+                run=lambda argv, **kwargs: SimpleNamespace(
+                    stdout="", stderr="", returncode=0
+                ),
+            )
+
+        self.assertFalse((self.root / "etc/smbkdv/version").exists())
+
+    def test_rejects_symlink_version_payload(self):
+        real_version = self.base / "real-version"
+        real_version.write_text("0.1.0\\n", encoding="utf-8")
+        version_source = self.provisioning / "version"
+        version_source.unlink()
+        version_source.symlink_to(real_version)
+
+        password_hash = "$6$rounds=5000$salt$" + "a" * 86
+        with self.assertRaisesRegex(RuntimeError, "version payload must be a regular file"):
+            install_native_stack(
+                self.root, self.provisioning, "admin", password_hash,
+                run=lambda argv, **kwargs: SimpleNamespace(
+                    stdout="", stderr="", returncode=0
+                ),
+            )
+
+        self.assertFalse((self.root / "etc/smbkdv/version").exists())
+
+    def test_rejects_invalid_ota_public_key(self):
+        public_key = self.provisioning / "ota-public.pem"
+        public_key.write_text("this is not a PEM public key\\n", encoding="utf-8")
+
+        password_hash = "$6$rounds=5000$salt$" + "a" * 86
+
+        with self.assertRaisesRegex(RuntimeError, "valid Ed25519 PEM public key"):
+            install_native_stack(
+                self.root, self.provisioning, "admin", password_hash,
+                run=lambda argv, **kwargs: SimpleNamespace(
+                    stdout="", stderr="", returncode=0
+                ),
+            )
+
+        self.assertFalse(
+            (self.root / "etc/smbkdv/ota-public.pem").exists()
+        )
+
+    def test_rejects_symlink_ota_public_key(self):
+        real_key = self.base / "real-ota-public.pem"
+        real_key.write_text("not important for symlink rejection\\n", encoding="utf-8")
+
+        public_key = self.provisioning / "ota-public.pem"
+        public_key.symlink_to(real_key)
+
+        password_hash = "$6$rounds=5000$salt$" + "a" * 86
+
+        with self.assertRaisesRegex(RuntimeError, "must not be a symbolic link"):
+            install_native_stack(
+                self.root, self.provisioning, "admin", password_hash,
+                run=lambda argv, **kwargs: SimpleNamespace(
+                    stdout="", stderr="", returncode=0
+                ),
+            )
+
+        self.assertFalse(
+            (self.root / "etc/smbkdv/ota-public.pem").exists()
+        )
+
+    def test_rejects_dangling_symlink_ota_public_key(self):
+        public_key = self.provisioning / "ota-public.pem"
+        missing_target = self.base / "missing-ota-public.pem"
+        public_key.symlink_to(missing_target)
+
+        self.assertTrue(public_key.is_symlink())
+        self.assertFalse(public_key.exists())
+
+        password_hash = "$6$rounds=5000$salt$" + "a" * 86
+
+        with self.assertRaisesRegex(RuntimeError, "must not be a symbolic link"):
+            install_native_stack(
+                self.root, self.provisioning, "admin", password_hash,
+                run=lambda argv, **kwargs: SimpleNamespace(
+                    stdout="", stderr="", returncode=0
+                ),
+            )
+
+        self.assertFalse(
+            (self.root / "etc/smbkdv/ota-public.pem").exists()
+        )
 
     def test_installer_completion_offers_reboot_after_success(self):
         installer = Path(__file__).parents[1] / "gui" / "main.py"

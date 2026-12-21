@@ -530,7 +530,7 @@ class DashboardTests(unittest.TestCase):
         class FakeSocket:
             def __init__(self):
                 self.sent = b""
-                self.response = b'{"ok":true,"status":"running","progress":65}\\n'
+                self.response = b'{"ok":true,"status":"running","progress":65}\n'
                 self.timeout = None
             def settimeout(self, value):
                 self.timeout = value

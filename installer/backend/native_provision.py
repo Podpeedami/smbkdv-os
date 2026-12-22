@@ -279,23 +279,22 @@ def install_native_stack(
 
     if ota_public_key.is_symlink():
         raise RuntimeError("OTA public key must not be a symbolic link")
-    if ota_public_key.exists():
-        if not ota_public_key.is_file():
-            raise RuntimeError("OTA public key must be a regular file")
-        try:
-            key_check = subprocess.run(
-                ["openssl", "pkey", "-pubin", "-in", str(ota_public_key),
-                 "-text_pub", "-noout"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise RuntimeError("Unable to validate OTA public key") from exc
-        if key_check.returncode != 0 or "ED25519 Public-Key:" not in key_check.stdout:
-            raise RuntimeError("OTA public key must be a valid Ed25519 PEM public key")
+    if not ota_public_key.is_file():
+        raise RuntimeError("OTA public key is required and must be a regular file")
+    try:
+        key_check = subprocess.run(
+            ["openssl", "pkey", "-pubin", "-in", str(ota_public_key),
+             "-text_pub", "-noout"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError("Unable to validate OTA public key") from exc
+    if key_check.returncode != 0 or "ED25519 Public-Key:" not in key_check.stdout:
+        raise RuntimeError("OTA public key must be a valid Ed25519 PEM public key")
 
     report(42, "Установка пакетов Samba и Python")
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
@@ -434,11 +433,10 @@ def install_native_stack(
     version_target.write_text(version_text + "\n", encoding="utf-8")
     version_target.chmod(0o644)
 
-    if ota_public_key.is_file():
-        ota_key_target = root / "etc/smbkdv/ota-public.pem"
-        ota_key_target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ota_public_key, ota_key_target)
-        ota_key_target.chmod(0o644)
+    ota_key_target = root / "etc/smbkdv/ota-public.pem"
+    ota_key_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ota_public_key, ota_key_target)
+    ota_key_target.chmod(0o644)
 
     # Allow SSH password login for the installer-created user, never root.
     ssh_config = root / "etc/ssh/sshd_config.d/20-smbkdv-password-auth.conf"

@@ -20,6 +20,16 @@ class NativeProvisionTests(unittest.TestCase):
         self.provisioning = self.base / "provisioning"
         self.provisioning.mkdir()
         (self.provisioning / "version").write_text("0.1.0\n", encoding="utf-8")
+        private_key = self.base / "ota-test-private.pem"
+        public_key = self.provisioning / "ota-public.pem"
+        subprocess.run(
+            ["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(private_key)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        subprocess.run(
+            ["openssl", "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
         self.web = self.provisioning / "web"
         self.web.mkdir()
         (self.web / "server.py").write_text("# dashboard\n")
@@ -204,9 +214,9 @@ createRoot(mountNode).render(<Root />);
             0o644,
         )
 
-        self.assertFalse(
-            (self.root / "etc/smbkdv/ota-public.pem").exists()
-        )
+        installed_key = self.root / "etc/smbkdv/ota-public.pem"
+        self.assertTrue(installed_key.is_file())
+        self.assertEqual(installed_key.stat().st_mode & 0o777, 0o644)
 
         package_install = next(call for call in calls if call[:3] == ["chroot", str(self.root), "apt-get"] and "install" in call)
         self.assertIn("samba", package_install)
@@ -449,6 +459,20 @@ createRoot(mountNode).render(<Root />);
             )
 
         self.assertFalse((self.root / "etc/smbkdv/version").exists())
+
+    def test_rejects_missing_ota_public_key(self):
+        (self.provisioning / "ota-public.pem").unlink()
+
+        password_hash = "$6$rounds=5000$salt$" + "a" * 86
+        with self.assertRaisesRegex(RuntimeError, "OTA public key is required"):
+            install_native_stack(
+                self.root, self.provisioning, "admin", password_hash,
+                run=lambda argv, **kwargs: SimpleNamespace(
+                    stdout="", stderr="", returncode=0
+                ),
+            )
+
+        self.assertFalse((self.root / "etc/smbkdv/ota-public.pem").exists())
 
     def test_rejects_invalid_ota_public_key(self):
         public_key = self.provisioning / "ota-public.pem"

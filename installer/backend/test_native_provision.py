@@ -497,6 +497,7 @@ createRoot(mountNode).render(<Root />);
         real_key.write_text("not important for symlink rejection\\n", encoding="utf-8")
 
         public_key = self.provisioning / "ota-public.pem"
+        # Replace the valid fixture key with the symlink under test.
         public_key.unlink()
         public_key.symlink_to(real_key)
 

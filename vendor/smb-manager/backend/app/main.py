@@ -114,7 +114,7 @@ class ShareSettings(BaseModel):
 
 app = FastAPI(title="SMB Manager", version="0.1.0")
 
-FRONTEND_DIR = Path("/app/frontend")
+FRONTEND_DIR = Path(os.getenv("FRONTEND_DIR", "/app/frontend"))
 if (FRONTEND_DIR / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIR / "assets"), name="assets")
 app.add_middleware(

@@ -69,12 +69,16 @@ class NativeProvisionTests(unittest.TestCase):
         source = self.base / "source"
         for path, data in {
             "backend/requirements.txt": "fastapi==0.1\n",
+            "backend/app/main.py": (
+                'import os\nfrom pathlib import Path\n'
+                'FRONTEND_DIR = Path(os.getenv("FRONTEND_DIR", "/app/frontend"))\n'
+            ),
             "scripts/prepare-host.py": "#!/usr/bin/env python3\n",
             "disk-agent/agent.py": "#!/usr/bin/env python3\n",
             "disk-agent/smb-disk-agent.service": "[Service]\n",
             "disk-agent/smb-disk-mount-root.service": "[Service]\n",
             "systemd/smb-manager-prepare.service": "[Service]\n",
-            "systemd/smb-manager.service": "[Service]\nExecStart=/opt/smb-manager/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8082\n",
+            "systemd/smb-manager.service": "[Service]\nEnvironment=FRONTEND_DIR=/opt/smb-manager/frontend\nExecStart=/opt/smb-manager/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8082\n",
             "systemd/smbd.service.d/smb-manager.conf": "[Unit]\n",
             "frontend/package.json": '{"scripts":{"build":"vite build"}}\n',
             "frontend/src/main.jsx": """const API = '/api';
@@ -288,6 +292,20 @@ createRoot(mountNode).render(<Root />);
         self.assertEqual(len(token), 64)
         self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
         self.assertTrue((self.root / "opt/smb-manager/frontend/index.html").is_file())
+        installed_backend = self.root / "opt/smb-manager/backend/app/main.py"
+        self.assertTrue(installed_backend.is_file())
+        backend_source = installed_backend.read_text(encoding="utf-8")
+        self.assertIn(
+            'FRONTEND_DIR = Path(os.getenv("FRONTEND_DIR", "/app/frontend"))',
+            backend_source,
+        )
+        manager_unit = (
+            self.root / "etc/systemd/system/smb-manager.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "Environment=FRONTEND_DIR=/opt/smb-manager/frontend",
+            manager_unit,
+        )
         dashboard = self.root / "opt/smbkdv-dashboard"
         dashboard_html = (dashboard / "index.html").read_text()
         self.assertIn("index-test.js", dashboard_html)

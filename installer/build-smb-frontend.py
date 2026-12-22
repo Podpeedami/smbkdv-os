@@ -45,7 +45,7 @@ def main():
 
         print("==> Installing locked frontend dependencies", flush=True)
         subprocess.run(
-            ["npm", "ci", "--offline", "--no-audit", "--no-fund"],
+            ["npm", "ci", "--no-audit", "--no-fund"],
             cwd=work,
             check=True,
         )

@@ -204,5 +204,33 @@ class ApplyUpdateTests(unittest.TestCase):
         self.assertEqual(installed.read_text(), "console.log('new')")
 
 
+
+    def test_smb_manager_backend_is_installed_and_restarted(self):
+        backend = self.staging / "smb-manager/backend/app/main.py"
+        backend.parent.mkdir(parents=True)
+        backend.write_text("NEW SMB BACKEND", encoding="utf-8")
+
+        installed = self.root / "opt/smb-manager/backend/app/main.py"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("OLD SMB BACKEND", encoding="utf-8")
+
+        restarted = []
+        result = apply_update(
+            self.staging,
+            self.root,
+            self.backup,
+            restart_services=lambda services: restarted.extend(services),
+            health_check=lambda: True,
+        )
+
+        self.assertEqual(installed.read_text(), "NEW SMB BACKEND")
+        self.assertEqual(
+            (self.backup / "opt/smb-manager/backend/app/main.py").read_text(),
+            "OLD SMB BACKEND",
+        )
+        self.assertIn("smb-manager.service", result)
+        self.assertIn("smb-manager.service", restarted)
+
+
 if __name__ == "__main__":
     unittest.main()

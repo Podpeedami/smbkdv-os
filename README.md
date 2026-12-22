@@ -183,3 +183,9 @@ The separate `.github/workflows/validate-ota-keys.yml` workflow validates the co
 ### OTA and Debian updates are separate
 
 OTA updates deliver supported SMBKDV OS components. Debian package updates are separate. The dashboard can preview available Debian package updates using `apt-get -s upgrade`, but installing them from the dashboard is not currently supported.
+
+### One-time updater bootstrap
+
+Some older installations require a one-time updater bootstrap before they can
+receive updates that modify SMB Manager. See [OTA updater bootstrap](docs/ota-bootstrap.md)
+for its scope, verification, backup, and rollback behavior.

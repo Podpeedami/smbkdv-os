@@ -642,6 +642,7 @@ def _restart_systemd_services(services: list[str]) -> None:
 
     allowed = {
         "smbkdv-dashboard.service",
+        "smb-manager.service",
         "smb-disk-agent.service",
         "smb-network-agent.service",
         "smb-network-config-agent.service",
@@ -675,6 +676,7 @@ def _check_updated_services(services: list[str]) -> bool:
 
     allowed = {
         "smbkdv-dashboard.service",
+        "smb-manager.service",
         "smb-disk-agent.service",
         "smb-network-agent.service",
         "smb-network-config-agent.service",
@@ -732,6 +734,41 @@ def _check_updated_services(services: list[str]) -> bool:
             if remaining <= 0:
                 LOGGER.error(
                     "Dashboard did not become healthy within 30 seconds"
+                )
+                return False
+
+            time.sleep(min(1.0, remaining))
+
+    if "smb-manager.service" in services:
+        deadline = time.monotonic() + 30.0
+
+        while True:
+            try:
+                request = urllib.request.Request(
+                    "http://127.0.0.1:8082/",
+                    headers={"Connection": "close"},
+                )
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    response.read(64)
+
+                if response.status == 200:
+                    LOGGER.info("SMB Manager HTTP health check passed")
+                    break
+
+                LOGGER.warning(
+                    "SMB Manager is not ready yet: HTTP %s",
+                    response.status,
+                )
+            except Exception as exc:
+                LOGGER.warning(
+                    "SMB Manager HTTP health check is not ready yet: %s",
+                    exc,
+                )
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                LOGGER.error(
+                    "SMB Manager did not become healthy within 30 seconds"
                 )
                 return False
 
@@ -1092,6 +1129,7 @@ def _services_for_payload(payload: Path) -> list[str]:
     services = set()
     prefixes = (
         ("dashboard/", "smbkdv-dashboard.service"),
+        ("smb-manager/", "smb-manager.service"),
         ("disk-agent/", "smb-disk-agent.service"),
         ("network-agent/", "smb-network-agent.service"),
         ("network-config-agent/", "smb-network-config-agent.service"),

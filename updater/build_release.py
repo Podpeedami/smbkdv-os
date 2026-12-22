@@ -159,6 +159,7 @@ def build_release(version, private_key, public_key, output_dir):
         required = [
             dashboard / "server.py",
             dashboard / "index.html",
+            ROOT / "vendor/smb-manager/backend/app/main.py",
             ROOT / "vendor/smb-manager/disk-agent/agent.py",
             ROOT / "network-agent/agent.py",
             ROOT / "network-config-agent/agent.py",
@@ -177,6 +178,11 @@ def build_release(version, private_key, public_key, output_dir):
         with tarfile.open(archive_path, "w:gz") as archive:
             add_file(archive, dashboard / "server.py", "dashboard/server.py")
             add_file(archive, dashboard / "index.html", "dashboard/index.html")
+            add_file(
+                archive,
+                ROOT / "vendor/smb-manager/backend/app/main.py",
+                "smb-manager/backend/app/main.py",
+            )
 
             for source in sorted(assets.iterdir()):
                 if source.is_file() and not source.is_symlink():
@@ -213,6 +219,7 @@ def build_release(version, private_key, public_key, output_dir):
         },
         "components": [
             "dashboard",
+            "smb-manager",
             "disk-agent",
             "network-agent",
             "network-config-agent",

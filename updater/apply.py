@@ -18,6 +18,7 @@ class ApplyError(Exception):
 EXACT_FILES = {
     "dashboard/server.py": "opt/smbkdv-dashboard/server.py",
     "dashboard/index.html": "opt/smbkdv-dashboard/index.html",
+    "smb-manager/backend/app/main.py": "opt/smb-manager/backend/app/main.py",
     "disk-agent/agent.py": "opt/smb-disk-agent/agent.py",
     "network-agent/agent.py": "opt/smb-network-agent/agent.py",
     "network-config-agent/agent.py": "opt/smb-network-config-agent/agent.py",
@@ -31,6 +32,7 @@ ASSET_DESTINATION = "opt/smbkdv-dashboard/smb-manager-ui/assets/"
 
 SERVICE_BY_PREFIX = (
     ("dashboard/", "smbkdv-dashboard.service"),
+    ("smb-manager/", "smb-manager.service"),
     ("disk-agent/", "smb-disk-agent.service"),
     ("network-agent/", "smb-network-agent.service"),
     ("network-config-agent/", "smb-network-config-agent.service"),
@@ -167,6 +169,7 @@ def apply_update(
     if backup_inside_root:
         managed_directories = (
             "opt/smbkdv-dashboard",
+            "opt/smb-manager",
             "opt/smb-disk-agent",
             "opt/smb-network-agent",
             "opt/smb-network-config-agent",

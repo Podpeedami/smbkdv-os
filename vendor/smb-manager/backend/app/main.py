@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 DATA_ROOT = Path(os.getenv("DATA_ROOT", "/srv/samba"))
 ADDITIONAL_DATA_ROOTS = [
@@ -38,6 +38,13 @@ GROUP_RE = re.compile(r"^[a-zA-Z0-9._-]{1,32}$")
 class UserCreate(BaseModel):
     username: str
     password: str = Field(min_length=4, max_length=128)
+    password_confirm: str = Field(min_length=4, max_length=128)
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.password != self.password_confirm:
+            raise ValueError("Пароли не совпадают")
+        return self
 
 
 class DiskPrepare(BaseModel):
@@ -77,6 +84,13 @@ class GroupMemberChange(BaseModel):
 
 class PasswordChange(BaseModel):
     password: str = Field(min_length=4, max_length=128)
+    password_confirm: str = Field(min_length=4, max_length=128)
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.password != self.password_confirm:
+            raise ValueError("Пароли не совпадают")
+        return self
 
 
 class ShareCreate(BaseModel):

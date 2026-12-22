@@ -547,23 +547,17 @@ function GroupsPage({ groups, users, reload }) {
 
 function UsersPage({ users, reload }) {
   const [modal, setModal] = useState(false);
+  const [passwordUser, setPasswordUser] = useState(null);
 
   return (
     <>
       <div className="pageHead">
         <div>
           <h1>Пользователи</h1>
-
-          <p>
-            Учётные записи Samba и доступ к сетевым
-            ресурсам.
-          </p>
+          <p>Учётные записи Samba и доступ к сетевым ресурсам.</p>
         </div>
 
-        <button
-          className="primary"
-          onClick={() => setModal(true)}
-        >
+        <button className="primary" onClick={() => setModal(true)}>
           <Plus />
           Создать пользователя
         </button>
@@ -580,53 +574,48 @@ function UsersPage({ users, reload }) {
                 <th />
               </tr>
             </thead>
-
             <tbody>
               {users.map((username) => (
                 <tr key={username}>
                   <td>
                     <div className="user">
-                      <div className="avatar">
-                        {username[0].toUpperCase()}
-                      </div>
-
+                      <div className="avatar">{username[0].toUpperCase()}</div>
                       <b>{username}</b>
                     </div>
                   </td>
-
                   <td>SMB user</td>
-
+                  <td><span className="pill">Активен</span></td>
                   <td>
-                    <span className="pill">
-                      Активен
-                    </span>
-                  </td>
-
-                  <td>
-                    <button
-                      className="danger"
-                      onClick={async () => {
-                        if (
-                          confirm(
-                            'Удалить пользователя?'
-                          )
-                        ) {
-                          await api(
-                            '/users/' +
-                              encodeURIComponent(
-                                username
-                              ),
-                            {
-                              method: 'DELETE'
+                    <div className="actions">
+                      <button
+                        className="ghost"
+                        title="Изменить пароль"
+                        aria-label={`Изменить пароль пользователя ${username}`}
+                        onClick={() => setPasswordUser(username)}
+                      >
+                        <KeyRound />
+                      </button>
+                      <button
+                        className="danger"
+                        title="Удалить пользователя"
+                        aria-label={`Удалить пользователя ${username}`}
+                        onClick={async () => {
+                          if (confirm('Удалить пользователя?')) {
+                            try {
+                              await api(
+                                '/users/' + encodeURIComponent(username),
+                                { method: 'DELETE' }
+                              );
+                              reload();
+                            } catch (error) {
+                              alert(error.message);
                             }
-                          );
-
-                          reload();
-                        }
-                      }}
-                    >
-                      <Trash2 />
-                    </button>
+                          }
+                        }}
+                      >
+                        <Trash2 />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -638,9 +627,13 @@ function UsersPage({ users, reload }) {
       </div>
 
       {modal && (
-        <UserModal
-          close={() => setModal(false)}
-          reload={reload}
+        <UserModal close={() => setModal(false)} reload={reload} />
+      )}
+
+      {passwordUser && (
+        <PasswordModal
+          username={passwordUser}
+          close={() => setPasswordUser(null)}
         />
       )}
     </>
@@ -650,25 +643,28 @@ function UsersPage({ users, reload }) {
 function UserModal({ close, reload }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
 
   return (
-    <Modal
-      title="Создать пользователя"
-      onClose={close}
-    >
+    <Modal title="Создать пользователя" onClose={close}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
+
+          if (password !== passwordConfirm) {
+            alert('Пароли не совпадают');
+            return;
+          }
 
           try {
             await api('/users', {
               method: 'POST',
               body: JSON.stringify({
                 username,
-                password
+                password,
+                password_confirm: passwordConfirm
               })
             });
-
             close();
             reload();
           } catch (error) {
@@ -678,42 +674,121 @@ function UserModal({ close, reload }) {
       >
         <label>
           Логин
-
           <input
             value={username}
-            onChange={(event) =>
-              setUsername(event.target.value)
-            }
+            onChange={(event) => setUsername(event.target.value)}
             placeholder="ivanov"
+            autoComplete="username"
             required
           />
         </label>
 
         <label>
           Пароль
-
           <input
             type="password"
             value={password}
-            onChange={(event) =>
-              setPassword(event.target.value)
-            }
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="new-password"
+            minLength={4}
+            maxLength={128}
+            required
+          />
+        </label>
+
+        <label>
+          Подтверждение пароля
+          <input
+            type="password"
+            value={passwordConfirm}
+            onChange={(event) => setPasswordConfirm(event.target.value)}
+            autoComplete="new-password"
+            minLength={4}
+            maxLength={128}
             required
           />
         </label>
 
         <div className="actions">
-          <button
-            type="button"
-            className="ghost"
-            onClick={close}
-          >
+          <button type="button" className="ghost" onClick={close}>
             Отмена
           </button>
-
           <button className="primary">
             <KeyRound />
             Создать
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function PasswordModal({ username, close }) {
+  const [password, setPassword] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
+
+  return (
+    <Modal title={`Изменить пароль: ${username}`} onClose={close}>
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+
+          if (password !== passwordConfirm) {
+            alert('Пароли не совпадают');
+            return;
+          }
+
+          try {
+            await api(
+              '/users/' + encodeURIComponent(username) + '/password',
+              {
+                method: 'PUT',
+                body: JSON.stringify({
+                  password,
+                  password_confirm: passwordConfirm
+                })
+              }
+            );
+            alert('Пароль пользователя изменён');
+            close();
+          } catch (error) {
+            alert(error.message);
+          }
+        }}
+      >
+        <label>
+          Новый пароль
+          <input
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="new-password"
+            minLength={4}
+            maxLength={128}
+            required
+          />
+        </label>
+
+        <label>
+          Подтверждение нового пароля
+          <input
+            type="password"
+            value={passwordConfirm}
+            onChange={(event) => setPasswordConfirm(event.target.value)}
+            autoComplete="new-password"
+            minLength={4}
+            maxLength={128}
+            required
+          />
+        </label>
+
+        <div className="actions">
+          <button type="button" className="ghost" onClick={close}>
+            Отмена
+          </button>
+          <button className="primary">
+            <KeyRound />
+            Сохранить пароль
           </button>
         </div>
       </form>

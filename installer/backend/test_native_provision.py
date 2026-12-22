@@ -497,6 +497,7 @@ createRoot(mountNode).render(<Root />);
         real_key.write_text("not important for symlink rejection\\n", encoding="utf-8")
 
         public_key = self.provisioning / "ota-public.pem"
+        public_key.unlink()
         public_key.symlink_to(real_key)
 
         password_hash = "$6$rounds=5000$salt$" + "a" * 86
@@ -515,6 +516,7 @@ createRoot(mountNode).render(<Root />);
 
     def test_rejects_dangling_symlink_ota_public_key(self):
         public_key = self.provisioning / "ota-public.pem"
+        public_key.unlink()
         missing_target = self.base / "missing-ota-public.pem"
         public_key.symlink_to(missing_target)
 

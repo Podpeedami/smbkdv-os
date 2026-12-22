@@ -196,16 +196,29 @@ def parse_release_metadata(release: dict) -> dict:
         raise ValueError("invalid release assets")
 
     assets = {}
+    seen_assets = set()
     for item in raw_assets:
         if not isinstance(item, dict):
             raise ValueError("invalid release asset")
 
         name = item.get("name")
         url = item.get("browser_download_url")
-        if not isinstance(name, str) or name not in expected:
+        optional_bootstrap = (
+            isinstance(name, str)
+            and re.fullmatch(
+                r"smbkdv-bootstrap-[0-9]+\.[0-9]+\.[0-9]+"
+                r"\.tar\.gz(?:\.sha256)?",
+                name,
+            )
+        )
+        if (
+            not isinstance(name, str)
+            or (name not in expected and not optional_bootstrap)
+        ):
             raise ValueError("unexpected release asset")
-        if name in assets:
+        if name in seen_assets:
             raise ValueError("duplicate release asset")
+        seen_assets.add(name)
 
         if not isinstance(url, str):
             raise ValueError("invalid release asset URL")
@@ -226,7 +239,8 @@ def parse_release_metadata(release: dict) -> dict:
         ):
             raise ValueError("untrusted release asset URL")
 
-        assets[name] = url
+        if name in expected:
+            assets[name] = url
 
     if set(assets) != expected:
         raise ValueError("release is missing required assets")
@@ -253,6 +267,7 @@ ALLOWED_ASSET_HOSTS = {
 }
 ALLOWED_COMPONENTS = {
     "dashboard",
+    "smb-manager",
     "disk-agent",
     "network-agent",
     "network-config-agent",

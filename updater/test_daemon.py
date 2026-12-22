@@ -98,6 +98,52 @@ class ReleaseMetadataTests(unittest.TestCase):
             {"manifest.json", "manifest.sig", "smbkdv-update.tar.gz"},
         )
 
+    def test_accepts_known_bootstrap_assets(self):
+        from updater.daemon import parse_release_metadata
+
+        release = {
+            "tag_name": "v0.1.6",
+            "draft": False,
+            "prerelease": False,
+            "assets": [
+                {"name": "manifest.json", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/manifest.json"},
+                {"name": "manifest.sig", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/manifest.sig"},
+                {"name": "smbkdv-update.tar.gz", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/smbkdv-update.tar.gz"},
+                {"name": "smbkdv-bootstrap-0.1.6.tar.gz", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/smbkdv-bootstrap-0.1.6.tar.gz"},
+                {"name": "smbkdv-bootstrap-0.1.6.tar.gz.sha256", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/smbkdv-bootstrap-0.1.6.tar.gz.sha256"},
+            ],
+        }
+
+        result = parse_release_metadata(release)
+        self.assertEqual(result["version"], "0.1.6")
+        self.assertEqual(
+            set(result["assets"]),
+            {"manifest.json", "manifest.sig", "smbkdv-update.tar.gz"},
+        )
+
+    def test_rejects_unknown_extra_asset(self):
+        from updater.daemon import parse_release_metadata
+
+        release = {
+            "tag_name": "v0.1.6",
+            "draft": False,
+            "prerelease": False,
+            "assets": [
+                {"name": "manifest.json", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/manifest.json"},
+                {"name": "manifest.sig", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/manifest.sig"},
+                {"name": "smbkdv-update.tar.gz", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/smbkdv-update.tar.gz"},
+                {"name": "unknown.zip", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/unknown.zip"},
+            ],
+        }
+
+        with self.assertRaises(ValueError):
+            parse_release_metadata(release)
+
+    def test_allows_smb_manager_component(self):
+        from updater.daemon import ALLOWED_COMPONENTS
+
+        self.assertIn("smb-manager", ALLOWED_COMPONENTS)
+
     def test_rejects_missing_asset(self):
         from updater.daemon import parse_release_metadata
 

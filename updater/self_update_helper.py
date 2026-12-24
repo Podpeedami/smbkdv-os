@@ -271,6 +271,7 @@ def recover() -> str:
         if backup_root.exists():
             shutil.rmtree(backup_root)
         JOURNAL.unlink(missing_ok=True)
+        (STATE / "self-update-request.json").unlink(missing_ok=True)
         return "committed"
     entries = data.get("entries")
     services = data.get("services")
@@ -340,6 +341,7 @@ def recover() -> str:
     shutil.rmtree(backup_root)
     if "smbkdv-updater.service" in restored:
         restart(["smbkdv-updater.service"])
+    (STATE / "self-update-request.json").unlink(missing_ok=True)
     return "rolled_back"
 
 

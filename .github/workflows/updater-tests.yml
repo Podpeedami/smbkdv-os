@@ -33,7 +33,14 @@ jobs:
       - name: Compile updater modules
         run: python3 -m py_compile updater/*.py
       - name: Run updater security and transaction tests
-        run: python3 -m unittest discover -s updater -p 'test_*.py' -v
+        run: |
+          python3 -m unittest \
+            updater.test_apply \
+            updater.test_apply_security \
+            updater.test_build_release \
+            updater.test_daemon \
+            updater.test_self_update_helper \
+            updater.test_updater -v
       - name: Run native provisioning and installer tests
         env:
           PYTHONPATH: installer/backend

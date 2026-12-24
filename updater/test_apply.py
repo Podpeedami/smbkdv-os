@@ -78,6 +78,34 @@ class ApplyUpdateTests(unittest.TestCase):
         )
         self.assertEqual(self.old_file.read_text(), "NEW VERSION")
 
+    def test_updater_module_is_installed_without_restarting_its_own_service(self):
+        source = self.staging / "updater/daemon.py"
+        source.parent.mkdir(parents=True)
+        source.write_text("NEW UPDATER", encoding="utf-8")
+
+        installed = self.root / "opt/smbkdv-updater/updater/daemon.py"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("OLD UPDATER", encoding="utf-8")
+
+        restarted = []
+        services = apply_update(
+            self.staging,
+            self.root,
+            self.backup,
+            restart_services=lambda items: restarted.extend(items),
+            health_check=lambda: True,
+        )
+
+        self.assertEqual(installed.read_text(encoding="utf-8"), "NEW UPDATER")
+        self.assertEqual(services, [])
+        self.assertEqual(restarted, [])
+        self.assertEqual(
+            (self.backup / "opt/smbkdv-updater/updater/daemon.py").read_text(
+                encoding="utf-8"
+            ),
+            "OLD UPDATER",
+        )
+
     def test_rejects_unapproved_file(self):
         forbidden = self.staging / "etc/sudoers"
         forbidden.parent.mkdir()

@@ -40,7 +40,8 @@ jobs:
             updater.test_build_release \
             updater.test_daemon \
             updater.test_self_update_helper \
-            updater.test_updater -v
+            updater.test_updater \
+            updater.test_recovery_service -v
       - name: Run native provisioning and installer tests
         env:
           PYTHONPATH: installer/backend

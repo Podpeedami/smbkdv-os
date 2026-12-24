@@ -422,13 +422,18 @@ def install(plan_id: str, job_id: str, version: str) -> None:
             "error": None, "finished_at": int(time.time()), "updated_at": int(time.time()),
         })
         write_metadata(job_path, job)
-        if "smbkdv-updater.service" in services:
-            subprocess.run(
-                ["/usr/bin/systemctl", "restart", "smbkdv-updater.service"],
-                timeout=90, check=True,
-            )
         journal["phase"] = "committed"
         atomic_json(JOURNAL, journal)
+        if "smbkdv-updater.service" in services:
+            try:
+                subprocess.run(
+                    ["/usr/bin/systemctl", "restart", "smbkdv-updater.service"],
+                    timeout=90, check=True,
+                )
+            except Exception:
+                journal["phase"] = "applying"
+                atomic_json(JOURNAL, journal)
+                raise
     except Exception:
         if JOURNAL.exists():
             recover()

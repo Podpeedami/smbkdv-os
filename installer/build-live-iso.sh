@@ -254,12 +254,14 @@ python3 "$ROOT_DIR/installer/build-smb-frontend.py" \
   --output "$BUILD_DIR/config/includes.chroot/opt/smbkdv-installer/provisioning/smb-manager-frontend.tar.gz"
 cp "$ROOT_DIR/systemd/smbkdv-dashboard.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
 cp "$ROOT_DIR/systemd/smbkdv-updater.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
+cp "$ROOT_DIR/systemd/smbkdv-updater-recovery.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
+cp "$ROOT_DIR/systemd/smbkdv-updater-self-update.service" config/includes.chroot/opt/smbkdv-installer/provisioning/
 install -D -m 0644 "$VERSION_FILE" \
   config/includes.chroot/opt/smbkdv-installer/provisioning/version
 UPDATER_STAGING=config/includes.chroot/opt/smbkdv-installer/provisioning/updater
 rm -rf "$UPDATER_STAGING"
 mkdir -p "$UPDATER_STAGING"
-for name in __init__.py updater.py apply.py daemon.py; do
+for name in __init__.py updater.py apply.py daemon.py self_update_helper.py; do
   install -m 0644 "$ROOT_DIR/updater/$name" \
     "config/includes.chroot/opt/smbkdv-installer/provisioning/updater/$name"
 done

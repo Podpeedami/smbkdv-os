@@ -219,6 +219,27 @@ def recover() -> str:
     if data.get("schema") != 1 or data.get("phase") not in {"applying", "committed"}:
         raise HelperError("Invalid transaction journal")
     if data["phase"] == "committed":
+        plan_id = data.get("plan_id")
+        job_id = data.get("job_id")
+        version = data.get("version")
+        if isinstance(plan_id, str) and re.fullmatch(r"[0-9a-f]{32}", plan_id):
+            plan_path = STATE / plan_id / "plan.json"
+            if plan_path.is_file() and not plan_path.is_symlink():
+                plan = read_json(plan_path)
+                plan["status"] = "installed"
+                write_metadata(plan_path, plan)
+        if isinstance(job_id, str) and re.fullmatch(r"[0-9a-f]{32}", job_id):
+            job_path = STATE / "jobs" / job_id / "job.json"
+            if job_path.is_file() and not job_path.is_symlink():
+                job = read_json(job_path)
+                job.update({
+                    "status": "succeeded", "phase": "installed", "progress": 100,
+                    "message": "Update installed and transaction committed.",
+                    "result": {"ok": True, "phase": "installed", "version": version},
+                    "error": None, "finished_at": int(time.time()),
+                    "updated_at": int(time.time()),
+                })
+                write_metadata(job_path, job)
         backup_root = TXN_DIR / "backup"
         if backup_root.exists() and not backup_root.is_symlink():
             shutil.rmtree(backup_root)
@@ -268,6 +289,26 @@ def recover() -> str:
         VERSION_FILE.unlink(missing_ok=True)
     if restored:
         restart(sorted(restored - {"smbkdv-updater.service"}))
+    plan_id = data.get("plan_id")
+    job_id = data.get("job_id")
+    if isinstance(plan_id, str) and re.fullmatch(r"[0-9a-f]{32}", plan_id):
+        plan_path = STATE / plan_id / "plan.json"
+        if plan_path.is_file() and not plan_path.is_symlink():
+            plan = read_json(plan_path)
+            if plan.get("status") == "installing":
+                plan["status"] = "failed"
+                write_metadata(plan_path, plan)
+    if isinstance(job_id, str) and re.fullmatch(r"[0-9a-f]{32}", job_id):
+        job_path = STATE / "jobs" / job_id / "job.json"
+        if job_path.is_file() and not job_path.is_symlink():
+            job = read_json(job_path)
+            job.update({
+                "status": "failed", "phase": "self_update_rolled_back",
+                "progress": 100, "message": "Interrupted self-update was rolled back.",
+                "error": "The transaction did not reach its committed phase.",
+                "finished_at": int(time.time()), "updated_at": int(time.time()),
+            })
+            write_metadata(job_path, job)
     JOURNAL.unlink(missing_ok=True)
     shutil.rmtree(backup_root)
     if "smbkdv-updater.service" in restored:
@@ -334,6 +375,8 @@ def install(plan_id: str, job_id: str, version: str) -> None:
         atomic_copy(version_temp, VERSION_FILE)
         version_temp.unlink(missing_ok=True)
         restart(sorted(services - {"smbkdv-updater.service"}))
+        journal["phase"] = "committed"
+        atomic_json(JOURNAL, journal)
         plan["status"] = "installed"
         write_metadata(plan_path, plan)
         job.update({
@@ -343,8 +386,6 @@ def install(plan_id: str, job_id: str, version: str) -> None:
             "error": None, "finished_at": int(time.time()), "updated_at": int(time.time()),
         })
         write_metadata(job_path, job)
-        journal["phase"] = "committed"
-        atomic_json(JOURNAL, journal)
         if "smbkdv-updater.service" in services:
             subprocess.run(
                 ["/usr/bin/systemctl", "restart", "smbkdv-updater.service"],

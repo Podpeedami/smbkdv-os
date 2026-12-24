@@ -1,127 +1,220 @@
 #!/usr/bin/env python3
-"""Independent transactional helper for SMBKDV updater self-replacement."""
+"""Standalone transactional OTA installer; deliberately imports no updater code."""
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-from updater.apply import (
-    _atomic_copy,
-    _check_destination_path,
-    _destination_for,
-    _validate_staging,
-)
-
-STATE = Path("/var/lib/smbkdv-updater/self-update")
-JOURNAL = STATE / "transaction.json"
-ROOT = Path("/")
-VERSION = ROOT / "etc/smbkdv/version"
-SERVICES = {
-    "dashboard/": "smbkdv-dashboard.service",
-    "smb-manager/": "smb-manager.service",
-    "disk-agent/": "smb-disk-agent.service",
-    "network-agent/": "smb-network-agent.service",
-    "network-config-agent/": "smb-network-config-agent.service",
-    "updater/": "smbkdv-updater.service",
+STATE = Path("/var/lib/smbkdv-updater")
+TXN_DIR = STATE / "self-update"
+JOURNAL = TXN_DIR / "transaction.json"
+VERSION_FILE = Path("/etc/smbkdv/version")
+EXACT = {
+    "dashboard/server.py": "opt/smbkdv-dashboard/server.py",
+    "dashboard/index.html": "opt/smbkdv-dashboard/index.html",
+    "smb-manager/backend/app/main.py": "opt/smb-manager/backend/app/main.py",
+    "disk-agent/agent.py": "opt/smb-disk-agent/agent.py",
+    "network-agent/agent.py": "opt/smb-network-agent/agent.py",
+    "network-config-agent/agent.py": "opt/smb-network-config-agent/agent.py",
+    "network-config-agent/config.py": "opt/smb-network-config-agent/config.py",
+    "network-config-agent/transaction.py": "opt/smb-network-config-agent/transaction.py",
+    "network-config-agent/rollback.py": "opt/smb-network-config-agent/rollback.py",
+    "updater/__init__.py": "opt/smbkdv-updater/updater/__init__.py",
+    "updater/updater.py": "opt/smbkdv-updater/updater/updater.py",
+    "updater/apply.py": "opt/smbkdv-updater/updater/apply.py",
+    "updater/daemon.py": "opt/smbkdv-updater/updater/daemon.py",
 }
+ASSET_PREFIX = "dashboard/smb-manager-ui/assets/"
+ASSET_DEST = "opt/smbkdv-dashboard/smb-manager-ui/assets/"
+SERVICE_PREFIXES = (
+    ("dashboard/", "smbkdv-dashboard.service"),
+    ("smb-manager/", "smb-manager.service"),
+    ("disk-agent/", "smb-disk-agent.service"),
+    ("network-agent/", "smb-network-agent.service"),
+    ("network-config-agent/", "smb-network-config-agent.service"),
+    ("updater/", "smbkdv-updater.service"),
+)
+ALLOWED_SERVICES = {item[1] for item in SERVICE_PREFIXES}
 
 
 class HelperError(RuntimeError):
     pass
 
 
-def _atomic_json(path: Path, value: dict) -> None:
+def atomic_json(path: Path, data: dict) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix=".txn-", dir=path.parent)
+    fd, temporary = tempfile.mkstemp(prefix=".json-", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(value, stream, separators=(",", ":"))
+            json.dump(data, stream, separators=(",", ":"))
             stream.flush()
             os.fsync(stream.fileno())
-        os.chmod(name, 0o600)
-        os.replace(name, path)
-        dfd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+        fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         try:
-            os.fsync(dfd)
+            os.fsync(fd)
         finally:
-            os.close(dfd)
+            os.close(fd)
     finally:
-        Path(name).unlink(missing_ok=True)
+        Path(temporary).unlink(missing_ok=True)
 
 
-def _read_journal() -> dict:
-    if JOURNAL.is_symlink() or not JOURNAL.is_file():
-        raise HelperError("Transaction journal is missing or unsafe")
-    data = json.loads(JOURNAL.read_text(encoding="utf-8"))
-    if (not isinstance(data, dict) or data.get("schema") != 1
-            or data.get("phase") not in {"applying", "committed"}
-            or not isinstance(data.get("entries"), list)
-            or not isinstance(data.get("services"), list)):
-        raise HelperError("Transaction journal is invalid")
-    return data
+def safe_destination(name: str) -> str:
+    if name in EXACT:
+        return EXACT[name]
+    if name.startswith(ASSET_PREFIX):
+        suffix = name[len(ASSET_PREFIX):]
+        parts = suffix.split("/")
+        if not suffix or any(part in {"", ".", ".."} for part in parts):
+            raise HelperError("Unsafe dashboard asset path")
+        return ASSET_DEST + suffix
+    raise HelperError("Update file is not allowlisted: " + name)
 
 
-def _restart(services: list[str]) -> None:
+def destination_path(relative: str) -> Path:
+    parts = relative.split("/")
+    allowed = set(EXACT.values())
+    if relative.startswith(ASSET_DEST):
+        allowed.add(relative)
+    if relative not in allowed or any(p in {"", ".", ".."} for p in parts):
+        raise HelperError("Journal destination is not allowlisted")
+    current = Path("/")
+    for part in parts[:-1]:
+        current = current / part
+        if current.is_symlink():
+            raise HelperError("Symlink in destination path")
+    target = Path("/") / relative
+    if target.is_symlink():
+        raise HelperError("Destination is a symlink")
+    return target
+
+
+def collect_payload(payload: Path) -> list[tuple[str, Path]]:
+    if payload.is_symlink() or not payload.is_dir():
+        raise HelperError("Payload directory is unsafe")
+    result = []
+    for current, dirs, names in os.walk(payload, followlinks=False):
+        base = Path(current)
+        for directory in dirs:
+            if (base / directory).is_symlink():
+                raise HelperError("Payload contains a symlink directory")
+        for name in names:
+            source = base / name
+            if source.is_symlink() or not source.is_file():
+                raise HelperError("Payload contains a non-regular file")
+            relative = source.relative_to(payload).as_posix()
+            safe_destination(relative)
+            result.append((relative, source))
+    if not result:
+        raise HelperError("Payload is empty")
+    if any(name.startswith("updater/") for name, _ in result):
+        required = {f"updater/{name}" for name in ("__init__.py", "updater.py", "apply.py", "daemon.py")}
+        found = {name for name, _ in result}
+        if not required.issubset(found):
+            raise HelperError("Self-update payload must contain all updater modules")
+    return sorted(result)
+
+
+def atomic_copy(source: Path, destination: Path) -> None:
+    destination.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    for parent in [destination.parent, *destination.parent.parents]:
+        if parent == Path("/"):
+            break
+        if parent.is_symlink():
+            raise HelperError("Symlink appeared in destination path")
+    fd, temporary = tempfile.mkstemp(prefix=".smbkdv-", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "wb") as output, source.open("rb") as input_file:
+            shutil.copyfileobj(input_file, output)
+            output.flush()
+            os.fsync(output.fileno())
+        mode = 0o755 if source.stat().st_mode & 0o111 else 0o644
+        os.chmod(temporary, mode)
+        os.replace(temporary, destination)
+        fd = os.open(destination.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def restart(services: list[str]) -> None:
     for service in services:
-        if service not in set(SERVICES.values()):
+        if service not in ALLOWED_SERVICES:
             raise HelperError("Refusing to restart an unapproved service")
         result = subprocess.run(
             ["/usr/bin/systemctl", "restart", service],
             capture_output=True, text=True, timeout=90, check=False,
         )
         if result.returncode:
-            raise HelperError(f"Could not restart {service}: {result.stderr[-500:]}")
-    for service in services:
+            raise HelperError("Restart failed for " + service + ": " + result.stderr[-400:])
         result = subprocess.run(
             ["/usr/bin/systemctl", "is-active", "--quiet", service],
             timeout=10, check=False,
         )
         if result.returncode:
-            raise HelperError(f"Service health check failed: {service}")
+            raise HelperError("Service is not active after restart: " + service)
+
+
+def read_json(path: Path) -> dict:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+        raise HelperError("Unsafe or missing metadata: " + str(path))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise HelperError("Invalid metadata: " + str(path))
+    return data
+
+
+def write_metadata(path: Path, data: dict) -> None:
+    atomic_json(path, data)
 
 
 def recover() -> str:
-    if not JOURNAL.exists():
+    if not JOURNAL.exists() and not JOURNAL.is_symlink():
         return "clean"
-    data = _read_journal()
+    data = read_json(JOURNAL)
+    if data.get("schema") != 1 or data.get("phase") not in {"applying", "committed"}:
+        raise HelperError("Invalid transaction journal")
     if data["phase"] == "committed":
         return "committed"
-    backup_root = STATE / "backup"
+    entries = data.get("entries")
+    services = data.get("services")
+    if not isinstance(entries, list) or not isinstance(services, list):
+        raise HelperError("Invalid transaction journal entries")
+    backup_root = TXN_DIR / "backup"
     if backup_root.is_symlink() or not backup_root.is_dir():
         raise HelperError("Transaction backup directory is unsafe")
-    restored_services = set()
-    for entry in reversed(data["entries"]):
-        if (not isinstance(entry, dict)
-                or set(entry) != {"destination", "backup", "existed"}
-                or not isinstance(entry["destination"], str)
-                or not isinstance(entry["backup"], str)
-                or type(entry["existed"]) is not bool):
-            raise HelperError("Invalid transaction entry")
-        relative = Path(entry["destination"])
-        if relative.is_absolute() or any(p in {"", ".", ".."} for p in relative.parts):
-            raise HelperError("Unsafe destination in transaction journal")
-        backup_name = entry["backup"]
-        if Path(backup_name).name != backup_name:
-            raise HelperError("Unsafe backup name in transaction journal")
-        destination = ROOT / relative
+    restored = set()
+    for entry in reversed(entries):
+        if not isinstance(entry, dict) or set(entry) != {"destination", "backup", "existed"}:
+            raise HelperError("Invalid rollback entry")
+        target = destination_path(entry["destination"])
+        backup = entry["backup"]
+        if not isinstance(backup, str) or re.fullmatch(r"[0-9]{6}\.bak", backup) is None:
+            raise HelperError("Invalid backup filename")
+        if type(entry["existed"]) is not bool:
+            raise HelperError("Invalid backup state")
+        saved = backup_root / backup
         if entry["existed"]:
-            saved = backup_root / backup_name
             if saved.is_symlink() or not saved.is_file():
-                raise HelperError("Required rollback copy is missing")
-            _atomic_copy(saved, destination)
+                raise HelperError("Rollback copy is missing")
+            atomic_copy(saved, target)
         else:
-            if destination.is_symlink():
-                raise HelperError("Refusing to remove a symlink during rollback")
-            destination.unlink(missing_ok=True)
-        for prefix, service in SERVICES.items():
-            if str(relative).startswith({
+            target.unlink(missing_ok=True)
+        for prefix, service in SERVICE_PREFIXES:
+            if entry["destination"].startswith({
                 "smbkdv-dashboard.service": "opt/smbkdv-dashboard/",
                 "smb-manager.service": "opt/smb-manager/",
                 "smb-disk-agent.service": "opt/smb-disk-agent/",
@@ -129,67 +222,97 @@ def recover() -> str:
                 "smb-network-config-agent.service": "opt/smb-network-config-agent/",
                 "smbkdv-updater.service": "opt/smbkdv-updater/",
             }[service]):
-                restored_services.add(service)
-    if VERSION.is_file() and not VERSION.is_symlink() and data.get("old_version") is not None:
-        VERSION.write_text(data["old_version"], encoding="utf-8")
-    if restored_services:
-        _restart(sorted(restored_services))
+                restored.add(service)
+    old_version = data.get("old_version")
+    if old_version is not None:
+        temp = TXN_DIR / "old-version"
+        temp.write_text(old_version, encoding="utf-8")
+        atomic_copy(temp, VERSION_FILE)
+        temp.unlink(missing_ok=True)
+    if restored:
+        restart(sorted(restored - {"smbkdv-updater.service"}))
     JOURNAL.unlink(missing_ok=True)
-    shutil.rmtree(backup_root, ignore_errors=True)
+    shutil.rmtree(backup_root)
+    if "smbkdv-updater.service" in restored:
+        restart(["smbkdv-updater.service"])
     return "rolled_back"
 
 
-def install(payload: Path, version: str) -> None:
-    if not payload.is_dir() or payload.is_symlink():
-        raise HelperError("Payload directory is unsafe")
-    if not __import__("re").fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", version):
+def install(plan_id: str, job_id: str, version: str) -> None:
+    if re.fullmatch(r"[0-9a-f]{32}", plan_id or "") is None:
+        raise HelperError("Invalid plan ID")
+    if re.fullmatch(r"[0-9a-f]{32}", job_id or "") is None:
+        raise HelperError("Invalid job ID")
+    if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version or "") is None:
         raise HelperError("Invalid target version")
-    if JOURNAL.exists():
-        recover()
-    files = _validate_staging(payload)
-    services = set()
-    backup_root = STATE / "backup"
+    plan_dir = STATE / "plans" / plan_id
+    plan_path = plan_dir / "plan.json"
+    plan = read_json(plan_path)
+    job_path = STATE / "jobs" / job_id / "job.json"
+    job = read_json(job_path)
+    if plan.get("status") != "installing" or plan.get("version") != version:
+        raise HelperError("Plan is not in the expected installing state")
+    if job.get("job_id") != job_id:
+        raise HelperError("Install job does not match request")
+    payload = plan_dir / "payload"
+    files = collect_payload(payload)
+    TXN_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if TXN_DIR.is_symlink():
+        raise HelperError("Transaction directory is unsafe")
+    backup_root = TXN_DIR / "backup"
     if backup_root.exists() or backup_root.is_symlink():
-        raise HelperError("A previous backup directory exists")
-    backup_root.mkdir(mode=0o700, parents=True)
-    old_version = VERSION.read_text(encoding="utf-8") if VERSION.is_file() else None
+        raise HelperError("A previous transaction backup exists")
+    backup_root.mkdir(mode=0o700)
+    old_version = VERSION_FILE.read_text(encoding="utf-8") if VERSION_FILE.is_file() else None
     entries = []
+    services = set()
     try:
-        for index, (archive_name, source) in enumerate(files):
-            relative = _destination_for(archive_name)
-            destination = _check_destination_path(ROOT, relative)
+        for index, (name, source) in enumerate(files):
+            relative = safe_destination(name)
+            target = destination_path(relative)
+            existed = target.exists()
             backup_name = f"{index:06d}.bak"
-            existed = destination.exists()
             if existed:
-                if destination.is_symlink() or not destination.is_file():
+                if not target.is_file() or target.is_symlink():
                     raise HelperError("Unsafe existing destination")
-                saved = backup_root / backup_name
-                saved.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(destination, saved)
-                with saved.open("rb") as stream:
+                backup = backup_root / backup_name
+                shutil.copy2(target, backup)
+                with backup.open("rb") as stream:
                     os.fsync(stream.fileno())
-            entries.append({
-                "destination": relative.as_posix(),
-                "backup": backup_name,
-                "existed": existed,
-            })
-            for prefix, service in SERVICES.items():
-                if archive_name.startswith(prefix):
+            entries.append({"destination": relative, "backup": backup_name, "existed": existed})
+            for prefix, service in SERVICE_PREFIXES:
+                if name.startswith(prefix):
                     services.add(service)
                     break
         journal = {
-            "schema": 1, "phase": "applying", "version": version,
-            "old_version": old_version, "entries": entries,
-            "services": sorted(services), "created_at": int(time.time()),
+            "schema": 1, "phase": "applying", "plan_id": plan_id,
+            "job_id": job_id, "version": version, "old_version": old_version,
+            "entries": entries, "services": sorted(services),
         }
-        _atomic_json(JOURNAL, journal)
+        atomic_json(JOURNAL, journal)
         for (_, source), entry in zip(files, entries):
-            _atomic_copy(source, ROOT / entry["destination"])
-        VERSION.parent.mkdir(parents=True, exist_ok=True)
-        VERSION.write_text(version + "\\n", encoding="utf-8")
-        _restart(sorted(services))
+            atomic_copy(source, destination_path(entry["destination"]))
+        version_temp = TXN_DIR / "new-version"
+        version_temp.write_text(version + "\n", encoding="utf-8")
+        atomic_copy(version_temp, VERSION_FILE)
+        version_temp.unlink(missing_ok=True)
+        restart(sorted(services - {"smbkdv-updater.service"}))
+        plan["status"] = "installed"
+        write_metadata(plan_path, plan)
+        job.update({
+            "status": "succeeded", "phase": "installed", "progress": 100,
+            "message": "Update installed and health checks passed.",
+            "result": {"ok": True, "phase": "installed", "version": version},
+            "error": None, "finished_at": int(time.time()), "updated_at": int(time.time()),
+        })
+        write_metadata(job_path, job)
         journal["phase"] = "committed"
-        _atomic_json(JOURNAL, journal)
+        atomic_json(JOURNAL, journal)
+        if "smbkdv-updater.service" in services:
+            subprocess.run(
+                ["/usr/bin/systemctl", "restart", "smbkdv-updater.service"],
+                timeout=90, check=True,
+            )
     except Exception:
         if JOURNAL.exists():
             recover()
@@ -199,20 +322,19 @@ def install(payload: Path, version: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("recover", "install"))
-    parser.add_argument("--payload", type=Path)
+    parser.add_argument("--plan-id")
+    parser.add_argument("--job-id")
     parser.add_argument("--version")
     args = parser.parse_args()
     try:
         if args.action == "recover":
             print(recover())
         else:
-            if args.payload is None or args.version is None:
-                raise HelperError("install requires --payload and --version")
-            install(args.payload, args.version)
+            install(args.plan_id, args.job_id, args.version)
             print("installed")
         return 0
     except Exception as exc:
-        print(f"updater helper: {exc}", file=sys.stderr)
+        print("updater helper: " + str(exc), file=sys.stderr)
         return 1
 
 

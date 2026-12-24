@@ -5,6 +5,7 @@ Requires=smbkdv-updater-recovery.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=10min
 User=root
 Group=root
 ExecStart=/usr/bin/python3 /usr/libexec/smbkdv-updater-helper install

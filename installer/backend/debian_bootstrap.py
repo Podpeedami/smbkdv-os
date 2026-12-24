@@ -298,7 +298,9 @@ def bootstrap_debian(
                    "linux-image-amd64", "systemd", "systemd-sysv",
                    "sudo", "openssh-server", "ca-certificates", "curl",
                    "gnupg", "locales", "keyboard-configuration",
-                   "systemd-resolved"], env=noninteractive)
+                   "systemd-resolved", "firmware-amd-graphics",
+                   "firmware-realtek", "wireless-regdb"], env=noninteractive)
+        _run(run, ["chroot", str(root), "update-initramfs", "-u", "-k", "all"])
         _run(run, ["chroot", str(root), "ln", "-sfn",
                    "/run/systemd/resolve/stub-resolv.conf", "/etc/resolv.conf"])
 

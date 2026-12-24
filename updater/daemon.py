@@ -211,9 +211,10 @@ def parse_release_metadata(release: dict) -> dict:
                 name,
             )
         )
+        optional_iso = name == "smbkdv-os-debian13-amd64.iso"
         if (
             not isinstance(name, str)
-            or (name not in expected and not optional_bootstrap)
+            or (name not in expected and not optional_bootstrap and not optional_iso)
         ):
             raise ValueError("unexpected release asset")
         if name in seen_assets:
@@ -271,6 +272,7 @@ ALLOWED_COMPONENTS = {
     "disk-agent",
     "network-agent",
     "network-config-agent",
+    "updater",
 }
 
 

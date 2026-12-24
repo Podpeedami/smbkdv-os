@@ -1,6 +1,7 @@
 [Unit]
 Description=SMBKDV OS secure update service
-After=local-fs.target
+After=local-fs.target smbkdv-updater-recovery.service
+Requires=smbkdv-updater-recovery.service
 Before=smbkdv-dashboard.service
 
 [Service]

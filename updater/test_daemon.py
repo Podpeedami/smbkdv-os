@@ -98,6 +98,13 @@ class ReleaseMetadataTests(unittest.TestCase):
             {"manifest.json", "manifest.sig", "smbkdv-update.tar.gz"},
         )
 
+        release["assets"].append({
+            "name": "smbkdv-os-debian13-amd64.iso",
+            "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.1/smbkdv-os-debian13-amd64.iso",
+        })
+        result = parse_release_metadata(release)
+        self.assertNotIn("smbkdv-os-debian13-amd64.iso", result["assets"])
+
     def test_accepts_known_bootstrap_assets(self):
         from updater.daemon import parse_release_metadata
 

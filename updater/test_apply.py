@@ -97,8 +97,9 @@ class ApplyUpdateTests(unittest.TestCase):
         )
 
         self.assertEqual(installed.read_text(encoding="utf-8"), "NEW UPDATER")
-        self.assertEqual(services, [])
-        self.assertEqual(restarted, [])
+        self.assertEqual(services, ["smbkdv-dashboard.service"])
+        self.assertEqual(restarted, ["smbkdv-dashboard.service"])
+        self.assertNotIn("smbkdv-updater.service", services)
         self.assertEqual(
             (self.backup / "opt/smbkdv-updater/updater/daemon.py").read_text(
                 encoding="utf-8"

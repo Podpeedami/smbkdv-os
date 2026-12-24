@@ -25,6 +25,10 @@ EXACT_FILES = {
     "network-config-agent/config.py": "opt/smb-network-config-agent/config.py",
     "network-config-agent/transaction.py": "opt/smb-network-config-agent/transaction.py",
     "network-config-agent/rollback.py": "opt/smb-network-config-agent/rollback.py",
+    "updater/__init__.py": "opt/smbkdv-updater/updater/__init__.py",
+    "updater/updater.py": "opt/smbkdv-updater/updater/updater.py",
+    "updater/apply.py": "opt/smbkdv-updater/updater/apply.py",
+    "updater/daemon.py": "opt/smbkdv-updater/updater/daemon.py",
 }
 
 ASSET_PREFIX = "dashboard/smb-manager-ui/assets/"

@@ -151,6 +151,9 @@ def atomic_copy(source: Path, destination: Path) -> None:
 
 
 def restart(services: list[str]) -> None:
+    import urllib.error
+    import urllib.request
+
     for service in services:
         if service not in ALLOWED_SERVICES:
             raise HelperError("Refusing to restart an unapproved service")
@@ -166,6 +169,28 @@ def restart(services: list[str]) -> None:
         )
         if result.returncode:
             raise HelperError("Service is not active after restart: " + service)
+
+    checks = []
+    if "smbkdv-dashboard.service" in services:
+        checks.append(("http://127.0.0.1/healthz", b"ok"))
+    if "smb-manager.service" in services:
+        checks.append(("http://127.0.0.1:8082/", None))
+    for url, expected_body in checks:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                request = urllib.request.Request(url, headers={"Connection": "close"})
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    body = response.read(64).strip()
+                    if response.status == 200 and (
+                        expected_body is None or body == expected_body
+                    ):
+                        break
+                    raise HelperError("HTTP health check returned an unexpected response: " + url)
+            except (OSError, urllib.error.URLError, TimeoutError) as exc:
+                if time.monotonic() >= deadline:
+                    raise HelperError("HTTP health check timed out: " + url) from exc
+                time.sleep(1)
 
 
 def read_json(path: Path) -> dict:

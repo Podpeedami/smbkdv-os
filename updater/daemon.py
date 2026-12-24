@@ -905,7 +905,7 @@ def _install_prepared_update_locked(
             }
             request_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             request_path.write_text(
-                json.dumps(request_data, separators=(",", ":")) + "\\n",
+                json.dumps(request_data, separators=(",", ":")) + "\n",
                 encoding="utf-8",
             )
             os.chmod(request_path, 0o600)

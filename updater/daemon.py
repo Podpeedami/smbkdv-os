@@ -904,13 +904,19 @@ def _install_prepared_update_locked(
                 "version": plan["version"],
             }
             request_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            request_path.write_text(
-                json.dumps(request_data, separators=(",", ":")) + "\n",
-                encoding="utf-8",
-            )
-            os.chmod(request_path, 0o600)
-            with request_path.open("rb") as request_stream:
+            if request_path.exists() or request_path.is_symlink():
+                raise UpdateError("A previous self-update request is still pending")
+            with request_path.open("x", encoding="utf-8") as request_stream:
+                json.dump(request_data, request_stream, separators=(",", ":"))
+                request_stream.write("\n")
+                request_stream.flush()
                 os.fsync(request_stream.fileno())
+            os.chmod(request_path, 0o600)
+            _update_job(
+                state_dir, job_id, status="running",
+                phase="self_update_handoff", progress=20,
+                message="Handing updater replacement to isolated helper",
+            )
             result = subprocess.run(
                 [
                     "systemctl", "start", "--no-block",

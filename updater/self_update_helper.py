@@ -241,8 +241,17 @@ def recover() -> str:
                     write_metadata(job_path, job)
         return "clean"
     data = read_json(JOURNAL)
-    if data.get("schema") != 1 or data.get("phase") not in {"applying", "committed"}:
+    if data.get("schema") != 1 or data.get("phase") not in {"applying", "committed", "rolled_back"}:
         raise HelperError("Invalid transaction journal")
+    if data["phase"] == "rolled_back":
+        backup_root = TXN_DIR / "backup"
+        if backup_root.is_symlink():
+            raise HelperError("Rolled-back transaction backup path is unsafe")
+        if backup_root.exists():
+            shutil.rmtree(backup_root)
+        JOURNAL.unlink(missing_ok=True)
+        (STATE / "self-update-request.json").unlink(missing_ok=True)
+        return "rolled_back"
     if data["phase"] == "committed":
         plan_id = data.get("plan_id")
         job_id = data.get("job_id")
@@ -337,10 +346,12 @@ def recover() -> str:
                 "finished_at": int(time.time()), "updated_at": int(time.time()),
             })
             write_metadata(job_path, job)
-    JOURNAL.unlink(missing_ok=True)
-    shutil.rmtree(backup_root)
     if "smbkdv-updater.service" in restored:
         restart(["smbkdv-updater.service"])
+    data["phase"] = "rolled_back"
+    atomic_json(JOURNAL, data)
+    shutil.rmtree(backup_root)
+    JOURNAL.unlink(missing_ok=True)
     (STATE / "self-update-request.json").unlink(missing_ok=True)
     return "rolled_back"
 

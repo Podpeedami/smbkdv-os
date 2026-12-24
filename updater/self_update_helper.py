@@ -443,8 +443,32 @@ def main() -> int:
         else:
             request_path = STATE / "self-update-request.json"
             request = read_json(request_path)
-            request_path.unlink()
-            install(request.get("plan_id"), request.get("job_id"), request.get("version"))
+            try:
+                install(request.get("plan_id"), request.get("job_id"), request.get("version"))
+            except Exception as exc:
+                plan_id = request.get("plan_id")
+                job_id = request.get("job_id")
+                if isinstance(plan_id, str) and re.fullmatch(r"[0-9a-f]{32}", plan_id):
+                    plan_path = STATE / plan_id / "plan.json"
+                    if plan_path.is_file() and not plan_path.is_symlink():
+                        plan = read_json(plan_path)
+                        if plan.get("status") == "installing":
+                            plan["status"] = "failed"
+                            write_metadata(plan_path, plan)
+                if isinstance(job_id, str) and re.fullmatch(r"[0-9a-f]{32}", job_id):
+                    job_path = STATE / "jobs" / job_id / "job.json"
+                    if job_path.is_file() and not job_path.is_symlink():
+                        job = read_json(job_path)
+                        job.update({
+                            "status": "failed", "phase": "self_update_failed",
+                            "progress": 100, "message": "Isolated updater self-update failed.",
+                            "error": str(exc), "finished_at": int(time.time()),
+                            "updated_at": int(time.time()),
+                        })
+                        write_metadata(job_path, job)
+                request_path.unlink(missing_ok=True)
+                raise
+            request_path.unlink(missing_ok=True)
             print("installed")
         return 0
     except Exception as exc:

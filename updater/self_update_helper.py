@@ -183,6 +183,37 @@ def write_metadata(path: Path, data: dict) -> None:
 
 def recover() -> str:
     if not JOURNAL.exists() and not JOURNAL.is_symlink():
+        backup_root = TXN_DIR / "backup"
+        if backup_root.is_symlink():
+            raise HelperError("Orphan transaction backup path is unsafe")
+        if backup_root.exists():
+            if not backup_root.is_dir():
+                raise HelperError("Orphan transaction backup is not a directory")
+            shutil.rmtree(backup_root)
+        request_path = STATE / "self-update-request.json"
+        if request_path.exists() or request_path.is_symlink():
+            request = read_json(request_path)
+            request_path.unlink()
+            plan_id = request.get("plan_id")
+            job_id = request.get("job_id")
+            if isinstance(plan_id, str) and re.fullmatch(r"[0-9a-f]{32}", plan_id):
+                plan_path = STATE / plan_id / "plan.json"
+                if plan_path.is_file() and not plan_path.is_symlink():
+                    plan = read_json(plan_path)
+                    if plan.get("status") == "installing":
+                        plan["status"] = "failed"
+                        write_metadata(plan_path, plan)
+            if isinstance(job_id, str) and re.fullmatch(r"[0-9a-f]{32}", job_id):
+                job_path = STATE / "jobs" / job_id / "job.json"
+                if job_path.is_file() and not job_path.is_symlink():
+                    job = read_json(job_path)
+                    job.update({
+                        "status": "failed", "phase": "self_update_interrupted",
+                        "progress": 100, "message": "Self-update helper did not start.",
+                        "error": "Self-update handoff was interrupted before the transaction began.",
+                        "finished_at": int(time.time()), "updated_at": int(time.time()),
+                    })
+                    write_metadata(job_path, job)
         return "clean"
     data = read_json(JOURNAL)
     if data.get("schema") != 1 or data.get("phase") not in {"applying", "committed"}:
@@ -233,6 +264,8 @@ def recover() -> str:
         temp.write_text(old_version, encoding="utf-8")
         atomic_copy(temp, VERSION_FILE)
         temp.unlink(missing_ok=True)
+    else:
+        VERSION_FILE.unlink(missing_ok=True)
     if restored:
         restart(sorted(restored - {"smbkdv-updater.service"}))
     JOURNAL.unlink(missing_ok=True)

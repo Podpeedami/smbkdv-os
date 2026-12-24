@@ -14,6 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
+ROOT = Path("/")
 STATE = Path("/var/lib/smbkdv-updater")
 TXN_DIR = STATE / "self-update"
 JOURNAL = TXN_DIR / "transaction.json"

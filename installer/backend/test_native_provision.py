@@ -292,6 +292,17 @@ createRoot(mountNode).render(<Root />);
         )
         self.assertIn("NoNewPrivileges=yes", updater_unit)
         self.assertIn("CapabilityBoundingSet=", updater_unit)
+        self.assertIn("Requires=smbkdv-updater-recovery.service", updater_unit)
+        recovery_unit = (
+            Path(__file__).parents[2] / "systemd" / "smbkdv-updater-recovery.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Before=smbkdv-updater.service", recovery_unit)
+        self.assertIn("ExecStart=/usr/bin/python3 /usr/libexec/smbkdv-updater-helper recover", recovery_unit)
+        self_update_unit = (
+            Path(__file__).parents[2] / "systemd" / "smbkdv-updater-self-update.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ExecStart=/usr/bin/python3 /usr/libexec/smbkdv-updater-helper install", self_update_unit)
+        self.assertIn("ReadWritePaths=/var/lib/smbkdv-updater", self_update_unit)
 
         dashboard_unit = (
             Path(__file__).parents[2] / "systemd" / "smbkdv-dashboard.service"

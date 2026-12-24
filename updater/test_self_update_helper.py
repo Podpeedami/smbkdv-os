@@ -2,6 +2,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 HELPER_PATH = Path(__file__).with_name("self_update_helper.py")
@@ -45,6 +46,105 @@ class SelfUpdateHelperTests(unittest.TestCase):
             target.symlink_to("/etc/passwd")
             with self.assertRaises(HELPER.HelperError):
                 HELPER.collect_payload(payload)
+
+
+    def test_recovery_rolls_back_interrupted_update_and_fails_job(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root = base / "root"
+            state = base / "state"
+            txn = state / "self-update"
+            backup = txn / "backup"
+            destination = root / "opt/smbkdv-updater/updater/daemon.py"
+            version_file = root / "etc/smbkdv/version"
+            destination.parent.mkdir(parents=True)
+            version_file.parent.mkdir(parents=True)
+            backup.mkdir(parents=True)
+            destination.write_text("new daemon")
+            version_file.write_text("0.2.0\n")
+            (backup / "000000.bak").write_text("old daemon")
+            plan_id = "a" * 32
+            job_id = "b" * 32
+            (state / plan_id).mkdir(parents=True)
+            (state / "jobs" / job_id).mkdir(parents=True)
+            (state / plan_id / "plan.json").write_text(
+                '{"status":"installing"}'
+            )
+            (state / "jobs" / job_id / "job.json").write_text(
+                '{"job_id":"' + job_id + '","status":"running"}'
+            )
+            journal = txn / "transaction.json"
+            journal.write_text(__import__("json").dumps({
+                "schema": 1,
+                "phase": "applying",
+                "plan_id": plan_id,
+                "job_id": job_id,
+                "version": "0.2.0",
+                "old_version": "0.1.0\n",
+                "entries": [{
+                    "destination": "opt/smbkdv-updater/updater/daemon.py",
+                    "backup": "000000.bak",
+                    "existed": True,
+                }],
+                "services": ["smbkdv-updater.service"],
+            }))
+            with (
+                patch.object(HELPER, "ROOT", root),
+                patch.object(HELPER, "STATE", state),
+                patch.object(HELPER, "TXN_DIR", txn),
+                patch.object(HELPER, "JOURNAL", journal),
+                patch.object(HELPER, "VERSION_FILE", version_file),
+                patch.object(HELPER, "restart") as restart,
+            ):
+                self.assertEqual(HELPER.recover(), "rolled_back")
+            self.assertEqual(destination.read_text(), "old daemon")
+            self.assertEqual(version_file.read_text(), "0.1.0\n")
+            self.assertEqual(
+                __import__("json").loads((state / plan_id / "plan.json").read_text())["status"],
+                "failed",
+            )
+            self.assertEqual(
+                __import__("json").loads((state / "jobs" / job_id / "job.json").read_text())["status"],
+                "failed",
+            )
+            restart.assert_called_once_with(["smbkdv-updater.service"])
+
+    def test_committed_recovery_finalizes_job_and_cleans_backup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            txn = state / "self-update"
+            backup = txn / "backup"
+            backup.mkdir(parents=True)
+            (backup / "000000.bak").write_text("old")
+            plan_id = "c" * 32
+            job_id = "d" * 32
+            (state / plan_id).mkdir(parents=True)
+            (state / "jobs" / job_id).mkdir(parents=True)
+            (state / plan_id / "plan.json").write_text('{"status":"installing"}')
+            (state / "jobs" / job_id / "job.json").write_text(
+                '{"job_id":"' + job_id + '","status":"running"}'
+            )
+            journal = txn / "transaction.json"
+            journal.write_text(__import__("json").dumps({
+                "schema": 1, "phase": "committed", "plan_id": plan_id,
+                "job_id": job_id, "version": "0.3.0", "entries": [], "services": [],
+            }))
+            with (
+                patch.object(HELPER, "STATE", state),
+                patch.object(HELPER, "TXN_DIR", txn),
+                patch.object(HELPER, "JOURNAL", journal),
+            ):
+                self.assertEqual(HELPER.recover(), "committed")
+            self.assertFalse(backup.exists())
+            self.assertFalse(journal.exists())
+            self.assertEqual(
+                __import__("json").loads((state / plan_id / "plan.json").read_text())["status"],
+                "installed",
+            )
+            self.assertEqual(
+                __import__("json").loads((state / "jobs" / job_id / "job.json").read_text())["status"],
+                "succeeded",
+            )
 
 
 if __name__ == "__main__":

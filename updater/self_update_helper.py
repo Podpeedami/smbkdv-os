@@ -88,12 +88,12 @@ def destination_path(relative: str) -> Path:
         allowed.add(relative)
     if relative not in allowed or any(p in {"", ".", ".."} for p in parts):
         raise HelperError("Journal destination is not allowlisted")
-    current = Path("/")
+    current = ROOT
     for part in parts[:-1]:
         current = current / part
         if current.is_symlink():
             raise HelperError("Symlink in destination path")
-    target = Path("/") / relative
+    target = ROOT / relative
     if target.is_symlink():
         raise HelperError("Destination is a symlink")
     return target

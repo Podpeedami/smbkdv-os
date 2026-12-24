@@ -803,6 +803,7 @@ def install_prepared_update(
     restart_services=None,
     health_check=None,
     progress_callback=None,
+    job_id=None,
 ) -> dict:
     """Serialize OTA installations and reject concurrent install requests."""
     if not _INSTALL_LOCK.acquire(blocking=False):
@@ -826,6 +827,7 @@ def install_prepared_update(
             restart_services=restart_services,
             health_check=health_check,
             progress_callback=progress_callback,
+            job_id=job_id,
         )
     finally:
         _INSTALL_LOCK.release()
@@ -840,6 +842,7 @@ def _install_prepared_update_locked(
     restart_services=None,
     health_check=None,
     progress_callback=None,
+    job_id=None,
 ) -> dict:
     """Install a verified, unexpired, one-time prepared update."""
     if not isinstance(plan_id, str) or not re.fullmatch(r"[0-9a-f]{32}", plan_id):
@@ -882,6 +885,35 @@ def _install_prepared_update_locked(
         if progress_callback is not None:
             progress_callback("validating", 10, "Verified update plan and installed version")
         _write_plan_status(plan_path, plan, "installing")
+
+        has_updater = any(
+            (Path(current) / name).relative_to(payload).as_posix().startswith("updater/")
+            for current, _, names in os.walk(payload, followlinks=False)
+            for name in names
+        )
+        if has_updater and Path(install_root).resolve() == Path("/"):
+            if not isinstance(job_id, str) or not JOB_ID_RE.fullmatch(job_id):
+                raise UpdateError("A valid install job ID is required for updater self-update")
+            helper = Path("/usr/libexec/smbkdv-updater-helper")
+            if not helper.is_file() or helper.is_symlink():
+                raise UpdateError("Standalone updater helper is not installed")
+            result = subprocess.run(
+                [
+                    "systemctl", "start", "--no-block",
+                    "smbkdv-updater-self-update.service",
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, timeout=15, check=False,
+            )
+            if result.returncode:
+                raise UpdateError(
+                    "Could not hand off updater self-update: "
+                    + (result.stderr or "").strip()[-500:]
+                )
+            return {
+                "ok": True, "phase": "handed_off", "version": plan["version"],
+                "message": "Updater self-update handed off to the isolated helper.",
+            }
 
         backup_root = Path(state_dir) / "backups"
         backup_root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1024,8 +1056,10 @@ def _run_install_job(
         )
         result = install_prepared_update(
             plan_id, version, state_dir=state_dir, install_root=install_root,
-            progress_callback=progress,
+            progress_callback=progress, job_id=job_id,
         )
+        if result.get("ok") is True and result.get("phase") == "handed_off":
+            return
         if result.get("ok") is True and result.get("phase") == "installed":
             _update_job(
                 state_dir, job_id, status="succeeded", phase="installed",

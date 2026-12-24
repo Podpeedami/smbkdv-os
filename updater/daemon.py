@@ -897,6 +897,20 @@ def _install_prepared_update_locked(
             helper = Path("/usr/libexec/smbkdv-updater-helper")
             if not helper.is_file() or helper.is_symlink():
                 raise UpdateError("Standalone updater helper is not installed")
+            request_path = Path(state_dir) / "self-update-request.json"
+            request_data = {
+                "plan_id": plan_id,
+                "job_id": job_id,
+                "version": plan["version"],
+            }
+            request_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            request_path.write_text(
+                json.dumps(request_data, separators=(",", ":")) + "\\n",
+                encoding="utf-8",
+            )
+            os.chmod(request_path, 0o600)
+            with request_path.open("rb") as request_stream:
+                os.fsync(request_stream.fileno())
             result = subprocess.run(
                 [
                     "systemctl", "start", "--no-block",
@@ -906,6 +920,7 @@ def _install_prepared_update_locked(
                 text=True, timeout=15, check=False,
             )
             if result.returncode:
+                request_path.unlink(missing_ok=True)
                 raise UpdateError(
                     "Could not hand off updater self-update: "
                     + (result.stderr or "").strip()[-500:]

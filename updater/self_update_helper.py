@@ -266,7 +266,9 @@ def recover() -> str:
                 })
                 write_metadata(job_path, job)
         backup_root = TXN_DIR / "backup"
-        if backup_root.exists() and not backup_root.is_symlink():
+        if backup_root.is_symlink():
+            raise HelperError("Committed transaction backup path is unsafe")
+        if backup_root.exists():
             shutil.rmtree(backup_root)
         JOURNAL.unlink(missing_ok=True)
         return "committed"
@@ -366,6 +368,10 @@ def install(plan_id: str, job_id: str, version: str) -> None:
     if backup_root.exists() or backup_root.is_symlink():
         raise HelperError("A previous transaction backup exists")
     backup_root.mkdir(mode=0o700)
+    if VERSION_FILE.is_symlink() or (
+        VERSION_FILE.exists() and not VERSION_FILE.is_file()
+    ):
+        raise HelperError("Installed version file is unsafe")
     old_version = VERSION_FILE.read_text(encoding="utf-8") if VERSION_FILE.is_file() else None
     entries = []
     services = set()
@@ -387,6 +393,11 @@ def install(plan_id: str, job_id: str, version: str) -> None:
                 if name.startswith(prefix):
                     services.add(service)
                     break
+        backup_fd = os.open(backup_root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(backup_fd)
+        finally:
+            os.close(backup_fd)
         journal = {
             "schema": 1, "phase": "applying", "plan_id": plan_id,
             "job_id": job_id, "version": version, "old_version": old_version,

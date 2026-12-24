@@ -1321,3 +1321,30 @@ class UpdateDiagnosticsTests(unittest.TestCase):
                         ["smb-disk-agent.service"]
                     )
         self.assertIn("simulated systemctl failure", logs.output[0])
+
+
+class SelfUpdateHandoffTests(unittest.TestCase):
+    def test_worker_leaves_job_running_after_helper_handoff(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_dir = Path(temporary)
+            job_id = "a" * 32
+            plan_id = "b" * 32
+            with patch.object(
+                daemon, "install_prepared_update",
+                return_value={
+                    "ok": True,
+                    "phase": "handed_off",
+                    "message": "handed to helper",
+                },
+            ) as install, patch.object(daemon, "_update_job") as update_job:
+                daemon._run_install_job(
+                    job_id, plan_id, "0.2.0", state_dir, Path("/")
+                )
+            install.assert_called_once()
+            self.assertEqual(install.call_args.kwargs["job_id"], job_id)
+            terminal_states = [
+                call.kwargs.get("status")
+                for call in update_job.call_args_list
+                if call.kwargs.get("status") in {"succeeded", "failed"}
+            ]
+            self.assertEqual(terminal_states, [])

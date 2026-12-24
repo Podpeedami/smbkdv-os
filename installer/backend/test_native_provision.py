@@ -39,12 +39,15 @@ class NativeProvisionTests(unittest.TestCase):
         updater_source = self.provisioning / "updater"
         updater_source.mkdir()
         repo_updater = Path(__file__).parents[2] / "updater"
-        for name in ("__init__.py", "updater.py", "apply.py", "daemon.py"):
+        for name in ("__init__.py", "updater.py", "apply.py", "daemon.py", "self_update_helper.py"):
             shutil.copy2(repo_updater / name, updater_source / name)
-        shutil.copy2(
-            Path(__file__).parents[2] / "systemd" / "smbkdv-updater.service",
-            self.provisioning / "smbkdv-updater.service",
-        )
+        systemd_source = Path(__file__).parents[2] / "systemd"
+        for name in (
+            "smbkdv-updater.service",
+            "smbkdv-updater-recovery.service",
+            "smbkdv-updater-self-update.service",
+        ):
+            shutil.copy2(systemd_source / name, self.provisioning / name)
 
         network_agent_dir = self.provisioning / "network-agent"
         network_agent_dir.mkdir()
@@ -247,6 +250,16 @@ createRoot(mountNode).render(<Root />);
         self.assertIn("systemd-networkd.service", enable_call)
         self.assertIn("systemd-resolved.service", enable_call)
         self.assertIn("smbkdv-updater.service", enable_call)
+        self.assertIn("smbkdv-updater-recovery.service", enable_call)
+        installed_helper = self.root / "usr/libexec/smbkdv-updater-helper"
+        self.assertTrue(installed_helper.is_file())
+        self.assertEqual(installed_helper.stat().st_mode & 0o777, 0o755)
+        for unit_name in (
+            "smbkdv-updater.service",
+            "smbkdv-updater-recovery.service",
+            "smbkdv-updater-self-update.service",
+        ):
+            self.assertTrue((self.root / "etc/systemd/system" / unit_name).is_file())
         installed_updater = self.root / "opt/smbkdv-updater/updater"
         updater_files = ("__init__.py", "updater.py", "apply.py", "daemon.py")
         repo_updater = Path(__file__).parents[2] / "updater"

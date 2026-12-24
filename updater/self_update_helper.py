@@ -188,6 +188,10 @@ def recover() -> str:
     if data.get("schema") != 1 or data.get("phase") not in {"applying", "committed"}:
         raise HelperError("Invalid transaction journal")
     if data["phase"] == "committed":
+        backup_root = TXN_DIR / "backup"
+        if backup_root.exists() and not backup_root.is_symlink():
+            shutil.rmtree(backup_root)
+        JOURNAL.unlink(missing_ok=True)
         return "committed"
     entries = data.get("entries")
     services = data.get("services")
@@ -245,7 +249,7 @@ def install(plan_id: str, job_id: str, version: str) -> None:
         raise HelperError("Invalid job ID")
     if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version or "") is None:
         raise HelperError("Invalid target version")
-    plan_dir = STATE / "plans" / plan_id
+    plan_dir = STATE / plan_id
     plan_path = plan_dir / "plan.json"
     plan = read_json(plan_path)
     job_path = STATE / "jobs" / job_id / "job.json"
@@ -322,15 +326,15 @@ def install(plan_id: str, job_id: str, version: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("recover", "install"))
-    parser.add_argument("--plan-id")
-    parser.add_argument("--job-id")
-    parser.add_argument("--version")
     args = parser.parse_args()
     try:
         if args.action == "recover":
             print(recover())
         else:
-            install(args.plan_id, args.job_id, args.version)
+            request_path = STATE / "self-update-request.json"
+            request = read_json(request_path)
+            request_path.unlink()
+            install(request.get("plan_id"), request.get("job_id"), request.get("version"))
             print("installed")
         return 0
     except Exception as exc:

@@ -234,6 +234,9 @@ def install_native_stack(
     dashboard_unit = provisioning / "smbkdv-dashboard.service"
     updater_source = provisioning / "updater"
     updater_unit = provisioning / "smbkdv-updater.service"
+    updater_helper = updater_source / "self_update_helper.py"
+    updater_recovery_unit = provisioning / "smbkdv-updater-recovery.service"
+    updater_self_update_unit = provisioning / "smbkdv-updater-self-update.service"
     updater_files = ("__init__.py", "updater.py", "apply.py", "daemon.py")
     ota_public_key = provisioning / "ota-public.pem"
     version_source = provisioning / "version"
@@ -254,6 +257,9 @@ def install_native_stack(
     if (not archive.is_file() or not frontend_archive.is_file()
             or not web_source.joinpath("server.py").is_file() or not dashboard_unit.is_file()
             or not updater_unit.is_file()
+            or not updater_recovery_unit.is_file()
+            or not updater_self_update_unit.is_file()
+            or not updater_helper.is_file()
             or not updater_source.is_dir()
             or not all((updater_source / name).is_file() for name in updater_files)
             or not network_agent_source.is_file() or not network_agent_unit.is_file()
@@ -427,6 +433,13 @@ def install_native_stack(
         shutil.copy2(updater_source / name, updater_target / name)
         (updater_target / name).chmod(0o644)
     shutil.copy2(updater_unit, root / "etc/systemd/system/smbkdv-updater.service")
+    systemd_target = root / "etc/systemd/system"
+    shutil.copy2(updater_recovery_unit, systemd_target / "smbkdv-updater-recovery.service")
+    shutil.copy2(updater_self_update_unit, systemd_target / "smbkdv-updater-self-update.service")
+    helper_target = root / "usr/libexec/smbkdv-updater-helper"
+    helper_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(updater_helper, helper_target)
+    helper_target.chmod(0o755)
 
     version_target = root / "etc/smbkdv/version"
     version_target.parent.mkdir(parents=True, exist_ok=True)
@@ -453,8 +466,8 @@ def install_native_stack(
                "ssh.service", "systemd-networkd.service", "systemd-resolved.service",
                "smb-disk-mount-root.service", "smb-disk-agent.service",
                "smb-manager-prepare.service", "smbd.service", "nmbd.service",
-               "smb-manager.service", "smbkdv-updater.service",
-               "smbkdv-dashboard.service",
+               "smb-manager.service", "smbkdv-updater-recovery.service",
+               "smbkdv-updater.service", "smbkdv-dashboard.service",
                "smb-network-agent.service",
                "smb-network-config-agent.service",
                "smb-network-config-rollback.timer"])

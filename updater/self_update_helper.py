@@ -413,8 +413,6 @@ def install(plan_id: str, job_id: str, version: str) -> None:
         atomic_copy(version_temp, VERSION_FILE)
         version_temp.unlink(missing_ok=True)
         restart(sorted(services - {"smbkdv-updater.service"}))
-        journal["phase"] = "committed"
-        atomic_json(JOURNAL, journal)
         plan["status"] = "installed"
         write_metadata(plan_path, plan)
         job.update({
@@ -429,6 +427,8 @@ def install(plan_id: str, job_id: str, version: str) -> None:
                 ["/usr/bin/systemctl", "restart", "smbkdv-updater.service"],
                 timeout=90, check=True,
             )
+        journal["phase"] = "committed"
+        atomic_json(JOURNAL, journal)
     except Exception:
         if JOURNAL.exists():
             recover()

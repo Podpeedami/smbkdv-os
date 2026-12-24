@@ -325,8 +325,9 @@ def recover() -> str:
         temp.unlink(missing_ok=True)
     else:
         VERSION_FILE.unlink(missing_ok=True)
-    if restored:
-        restart(sorted(restored - {"smbkdv-updater.service"}))
+    ordinary_restored = sorted(restored - {"smbkdv-updater.service"})
+    if ordinary_restored:
+        restart(ordinary_restored)
     plan_id = data.get("plan_id")
     job_id = data.get("job_id")
     if isinstance(plan_id, str) and re.fullmatch(r"[0-9a-f]{32}", plan_id):

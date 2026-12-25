@@ -667,6 +667,24 @@ def _restart_systemd_services(services: list[str]) -> None:
     if not services or any(item not in allowed for item in services):
         raise ApplyError("Refusing to restart an unapproved service")
 
+    reload_result = subprocess.run(
+        ["/usr/bin/systemctl", "daemon-reload"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+        check=False,
+    )
+    if reload_result.returncode != 0:
+        LOGGER.error(
+            "systemctl daemon-reload failed: returncode=%s stdout=%r stderr=%r",
+            reload_result.returncode,
+            reload_result.stdout[-2000:],
+            reload_result.stderr[-2000:],
+        )
+        raise ApplyError("Could not reload systemd unit definitions")
+
     result = subprocess.run(
         ["/usr/bin/systemctl", "restart", *services],
         capture_output=True,

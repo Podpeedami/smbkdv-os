@@ -794,6 +794,30 @@ def _check_updated_services(services: list[str]) -> bool:
     return True
 
 
+def _recover_previous_self_update(helper: Path, request_path: Path) -> None:
+    """Safely finalize any previous helper transaction before creating a new handoff."""
+    if request_path.exists() or request_path.is_symlink():
+        raise UpdateError("A previous self-update request is still pending")
+
+    result = subprocess.run(
+        [str(helper), "recover"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if result.returncode:
+        detail = (result.stderr or result.stdout or "").strip()[-500:]
+        message = "Could not recover previous updater transaction"
+        if detail:
+            message += ": " + detail
+        raise UpdateError(message)
+
+    if request_path.exists() or request_path.is_symlink():
+        raise UpdateError("A previous self-update request is still pending")
+
+
 def install_prepared_update(
     plan_id: str,
     confirm_version: str,
@@ -898,14 +922,13 @@ def _install_prepared_update_locked(
             if not helper.is_file() or helper.is_symlink():
                 raise UpdateError("Standalone updater helper is not installed")
             request_path = Path(state_dir) / "self-update-request.json"
+            request_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _recover_previous_self_update(helper, request_path)
             request_data = {
                 "plan_id": plan_id,
                 "job_id": job_id,
                 "version": plan["version"],
             }
-            request_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            if request_path.exists() or request_path.is_symlink():
-                raise UpdateError("A previous self-update request is still pending")
             with request_path.open("x", encoding="utf-8") as request_stream:
                 json.dump(request_data, request_stream, separators=(",", ":"))
                 request_stream.write("\n")

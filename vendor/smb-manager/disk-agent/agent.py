@@ -992,7 +992,7 @@ def _has_active_apt_sources():
             if source_file.suffix == ".list":
                 if any(line.strip().startswith(("deb ", "deb-src ")) for line in content.splitlines()):
                     return True
-            elif re.search(r"(?m)^Types:\\s*(?:[^#\\n]*\\bdeb\\b)", content):
+            elif re.search(r"(?m)^Types:\s*(?:[^#\n]*\bdeb\b)", content):
                 return True
     return False
 
@@ -1016,16 +1016,16 @@ def ensure_debian_apt_sources():
     if source_file.exists() or source_file.is_symlink():
         raise RuntimeError("Refusing to overwrite existing SMBKDV Debian source configuration")
     content = (
-        "Types: deb\\n"
-        "URIs: http://deb.debian.org/debian\\n"
-        f"Suites: {codename} {codename}-updates\\n"
-        "Components: main contrib non-free non-free-firmware\\n"
-        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\\n\\n"
-        "Types: deb\\n"
-        "URIs: http://security.debian.org/debian-security\\n"
-        f"Suites: {codename}-security\\n"
-        "Components: main contrib non-free non-free-firmware\\n"
-        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\\n"
+        "Types: deb\n"
+        "URIs: http://deb.debian.org/debian\n"
+        f"Suites: {codename} {codename}-updates\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\n"
+        "Types: deb\n"
+        "URIs: http://security.debian.org/debian-security\n"
+        f"Suites: {codename}-security\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n"
     )
     fd = os.open(source_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     with os.fdopen(fd, "w", encoding="utf-8") as output:

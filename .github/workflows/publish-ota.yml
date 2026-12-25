@@ -69,6 +69,11 @@ jobs:
       - name: Test SMB Manager disk-agent routes
         run: python3 -m unittest discover -s vendor/smb-manager/backend -p 'test_*.py' -v
 
+      - name: Test native installer repository setup
+        env:
+          PYTHONPATH: installer/backend
+        run: python3 -m unittest test_native_provision -v
+
       - name: Compile SMB Manager backend
         run: python3 -m py_compile vendor/smb-manager/backend/app/main.py
 

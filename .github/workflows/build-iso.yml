@@ -132,7 +132,7 @@ jobs:
               OFFLINE_PAYLOAD=/tmp/smbkdv-offline-payload \
               BUILD_DIR=/workspace/.live-build-ci \
               OUT_DIR=/workspace/dist-ci \
-                /workspace/installer/build-live-iso.sh
+                bash /workspace/installer/build-live-iso.sh
             '
           docker rm smbdkv-live-build
           test -s "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"

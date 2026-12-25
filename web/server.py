@@ -603,6 +603,7 @@ SMB_ROUTES = {
         re.compile(r"^/api/files/(?:list|download)$"),
     ),
     "POST": (
+        re.compile(r"^/api/raid/create$"),
         re.compile(r"^/api/disks/(?:prepare|reformat|mount-existing|unmount)$"),
         re.compile(r"^/api/(?:users|groups|shares)$"),
         re.compile(r"^/api/groups/[A-Za-z0-9._-]{1,32}/members$"),

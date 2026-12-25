@@ -27,6 +27,7 @@ UDEVADM = "/usr/bin/udevadm"
 FINDMNT = "/usr/bin/findmnt"
 MDADM = "/usr/sbin/mdadm"
 WIPEFS = "/usr/sbin/wipefs"
+MODPROBE = "/usr/sbin/modprobe"
 MDADM_CONF = Path("/etc/mdadm/mdadm.conf")
 OS_RELEASE = Path("/etc/os-release")
 APT_SOURCES_LIST = Path("/etc/apt/sources.list")
@@ -371,6 +372,41 @@ def build_mdadm_create_args(level, name, paths):
     return args
 
 
+def ensure_raid_kernel_support(level, modprobe=MODPROBE, mdstat_path=Path("/proc/mdstat")):
+    """Load and verify the kernel RAID personality before any disk is wiped."""
+    personality = {"raid0": "raid0", "raid1": "raid1"}.get(level)
+    if personality is None:
+        raise AgentError(400, "Unsupported RAID level")
+
+    if not os.path.isfile(modprobe) or not os.access(modprobe, os.X_OK):
+        raise AgentError(
+            503,
+            f"Kernel RAID support unavailable: modprobe is missing; disks were not modified",
+        )
+
+    try:
+        command([modprobe, personality], timeout=15)
+    except AgentError as exc:
+        raise AgentError(
+            503,
+            f"Kernel RAID support for {personality} is unavailable; disks were not modified: {exc}",
+        ) from exc
+
+    try:
+        personalities = mdstat_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise AgentError(
+            503,
+            f"Unable to verify kernel RAID support; disks were not modified: {exc}",
+        ) from exc
+
+    if f"[{personality}]" not in personalities:
+        raise AgentError(
+            503,
+            f"Kernel RAID personality {personality} is not active; disks were not modified",
+        )
+
+
 def create_raid_array(data):
     try:
         ensure_mdadm_available()
@@ -388,6 +424,10 @@ def create_raid_array(data):
     phrase = f"CREATE RAID{level[-1]} {name}"
     if data.get("confirm") != phrase:
         raise AgentError(400, f"Confirmation must exactly match: {phrase}")
+
+    # This must happen before wipefs/sgdisk: loading or validating the kernel
+    # RAID personality is a non-destructive preflight.
+    ensure_raid_kernel_support(level)
 
     array_path = f"/dev/md/{name}"
     if os.path.exists(array_path):

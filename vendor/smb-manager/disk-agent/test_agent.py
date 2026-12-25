@@ -96,6 +96,42 @@ class CleanDeviceTests(unittest.TestCase):
         self.assertEqual(cleaned["mountpoints"], [None])
 
 
+class RaidKernelPreflightTests(unittest.TestCase):
+    def test_loads_and_verifies_raid1_personality(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            mdstat = Path(directory) / "mdstat"
+            mdstat.write_text("Personalities : [raid1]" + chr(10))
+            with patch.object(agent.os.path, "isfile", return_value=True) as isfile, patch.object(agent.os, "access", return_value=True) as access, patch.object(agent, "command") as run:
+                agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
+        run.assert_called_once_with(["/usr/sbin/modprobe", "raid1"], timeout=15)
+
+    def test_rejects_missing_kernel_personality_before_disk_operations(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            mdstat = Path(directory) / "mdstat"
+            mdstat.write_text("Personalities :" + chr(10))
+            with patch.object(agent.os.path, "isfile", return_value=True), patch.object(agent.os, "access", return_value=True), patch.object(agent, "command") as run:
+                with self.assertRaisesRegex(agent.AgentError, "disks were not modified"):
+                    agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
+        run.assert_called_once_with(["/usr/sbin/modprobe", "raid1"], timeout=15)
+
+    def test_reports_modprobe_failure_without_touching_disks(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            mdstat = Path(directory) / "mdstat"
+            mdstat.write_text("Personalities :" + chr(10))
+            with patch.object(agent.os.path, "isfile", return_value=True), patch.object(agent.os, "access", return_value=True), patch.object(agent, "command", side_effect=agent.AgentError(500, "Operation not permitted")):
+                with self.assertRaisesRegex(agent.AgentError, "Operation not permitted"):
+                    agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
+
+
 class RaidValidationTests(unittest.TestCase):
     def test_mdadm_create_uses_posix_compatible_array_name(self):
         args = agent.build_mdadm_create_args(

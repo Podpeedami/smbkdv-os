@@ -1,6 +1,6 @@
 [Unit]
 Description=SMB Manager host disk management agent
-After=local-fs.target systemd-udev-settle.service smb-disk-mount-root.service
+After=local-fs.target systemd-modules-load.service systemd-udev-settle.service smb-disk-mount-root.service
 Requires=smb-disk-mount-root.service
 
 [Service]

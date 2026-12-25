@@ -28,7 +28,7 @@ FINDMNT = "/usr/bin/findmnt"
 MDADM = "/usr/sbin/mdadm"
 WIPEFS = "/usr/sbin/wipefs"
 MDADM_CONF = Path("/etc/mdadm/mdadm.conf")
-RAID_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$")
+RAID_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}$")
 COLUMNS = "NAME,KNAME,PATH,TYPE,MAJ:MIN,SIZE,RO,RM,TRAN,MODEL,SERIAL,FSTYPE,FSVER,LABEL,UUID,MOUNTPOINTS,PKNAME"
 MOUNT_ROOT = Path("/mnt/smb-manager")
 OPERATION_LOCK = Path("/run/smb-disk-agent/operation.lock")
@@ -299,7 +299,7 @@ def validate_raid_spec(data):
     if level not in {"raid0", "raid1"}:
         raise AgentError(400, "Only RAID 0 and RAID 1 are supported")
     if not isinstance(name, str) or not RAID_NAME_RE.fullmatch(name):
-        raise AgentError(400, "RAID name must contain 1-32 letters, digits, underscores or hyphens")
+        raise AgentError(400, "RAID name must contain 1-24 letters, digits, underscores or hyphens")
     if not isinstance(selected, list) or not 2 <= len(selected) <= 8:
         raise AgentError(400, "Select between 2 and 8 physical disks")
     paths = [item.get("device") for item in selected if isinstance(item, dict)]
@@ -374,6 +374,13 @@ def create_raid_array(data):
     array_path = f"/dev/md/{name}"
     if os.path.exists(array_path):
         raise AgentError(409, "The requested RAID device path already exists")
+    if MDADM_CONF.is_symlink():
+        raise AgentError(503, "mdadm configuration must not be a symbolic link")
+    if MDADM_CONF.exists():
+        for line in MDADM_CONF.read_text(encoding="utf-8").splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[0] == "ARRAY" and fields[1] == array_path:
+                raise AgentError(409, "An array with this name is already registered in mdadm.conf")
     paths = [device["path"] for device in devices]
     for path in paths:
         command([WIPEFS, "--all", "--force", path], timeout=30)

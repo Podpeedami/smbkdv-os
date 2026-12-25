@@ -83,7 +83,7 @@ class RaidDisk(BaseModel):
 
 class RaidCreate(BaseModel):
     level: Literal["raid0", "raid1"]
-    name: str = Field(min_length=1, max_length=32, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$")
+    name: str = Field(min_length=1, max_length=24, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}$")
     disks: list[RaidDisk] = Field(min_length=2, max_length=8)
     confirm: str
 

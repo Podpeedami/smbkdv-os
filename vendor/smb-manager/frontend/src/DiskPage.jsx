@@ -469,7 +469,7 @@ export default function DiskPage() {
                 </select>
               </label>
               <label>Имя массива
-                <input value={raidName} maxLength={32} pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,31}" onChange={(event) => setRaidName(event.target.value)} />
+                <input value={raidName} maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,23}" onChange={(event) => setRaidName(event.target.value)} />
               </label>
             </div>
             <div className="raidDiskChoices">
@@ -485,7 +485,7 @@ export default function DiskPage() {
               })}
               {!eligibleRaidDisks.length && <span>Нет свободных дисков, подходящих для RAID.</span>}
             </div>
-            <button className="primary" onClick={createRaid} disabled={creatingRaid || selectedRaidDisks.length < 2 || selectedRaidDisks.length > 8 || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(raidName)}>
+            <button className="primary" onClick={createRaid} disabled={creatingRaid || selectedRaidDisks.length < 2 || selectedRaidDisks.length > 8 || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/.test(raidName)}>
               {creatingRaid ? "Создание массива..." : "Создать " + raidLevel.toUpperCase()}
             </button>
           </>

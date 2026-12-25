@@ -6,6 +6,49 @@ from unittest.mock import patch
 import agent
 
 
+
+class AptSourceBootstrapTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = __import__("pathlib").Path(self.temp.name)
+        self.os_release = self.base / "os-release"
+        self.sources_list = self.base / "sources.list"
+        self.sources_dir = self.base / "sources.list.d"
+        self.sources_dir.mkdir()
+        self.sources_file = self.sources_dir / "smbkdv-debian.sources"
+        self.patches = [
+            patch.object(agent, "OS_RELEASE", self.os_release),
+            patch.object(agent, "APT_SOURCES_LIST", self.sources_list),
+            patch.object(agent, "APT_SOURCES_DIR", self.sources_dir),
+        ]
+        for item in self.patches:
+            item.start()
+
+    def tearDown(self):
+        for item in reversed(self.patches):
+            item.stop()
+        self.temp.cleanup()
+
+    def test_creates_official_trixie_sources_when_none_exist(self):
+        self.os_release.write_text("ID=debian" + chr(10) + "VERSION_CODENAME=trixie" + chr(10))
+        self.assertTrue(agent.ensure_debian_apt_sources())
+        content = self.sources_file.read_text()
+        self.assertIn("Suites: trixie trixie-updates", content)
+        self.assertIn("Suites: trixie-security", content)
+        self.assertIn("Components: main contrib non-free non-free-firmware", content)
+        self.assertEqual(self.sources_file.stat().st_mode & 0o777, 0o644)
+
+    def test_does_not_replace_existing_active_sources(self):
+        self.sources_list.write_text("deb https://mirror.example/debian trixie main" + chr(10))
+        self.assertFalse(agent.ensure_debian_apt_sources())
+        self.assertFalse(self.sources_file.exists())
+
+    def test_rejects_non_debian_target(self):
+        self.os_release.write_text("ID=ubuntu" + chr(10) + "VERSION_CODENAME=noble" + chr(10))
+        with self.assertRaises(RuntimeError):
+            agent.ensure_debian_apt_sources()
+
 class CleanDeviceTests(unittest.TestCase):
     def test_deduplicates_mountpoints_preserving_order(self):
         raw = {

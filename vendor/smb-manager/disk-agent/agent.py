@@ -28,6 +28,9 @@ FINDMNT = "/usr/bin/findmnt"
 MDADM = "/usr/sbin/mdadm"
 WIPEFS = "/usr/sbin/wipefs"
 MDADM_CONF = Path("/etc/mdadm/mdadm.conf")
+OS_RELEASE = Path("/etc/os-release")
+APT_SOURCES_LIST = Path("/etc/apt/sources.list")
+APT_SOURCES_DIR = Path("/etc/apt/sources.list.d")
 RAID_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}$")
 COLUMNS = "NAME,KNAME,PATH,TYPE,MAJ:MIN,SIZE,RO,RM,TRAN,MODEL,SERIAL,FSTYPE,FSVER,LABEL,UUID,MOUNTPOINTS,PKNAME"
 MOUNT_ROOT = Path("/mnt/smb-manager")
@@ -358,6 +361,10 @@ def _write_mdadm_array_config(array_path):
 
 
 def create_raid_array(data):
+    try:
+        ensure_mdadm_available()
+    except RuntimeError as exc:
+        raise AgentError(503, f"RAID dependency unavailable: {exc}") from exc
     level, name, devices = validate_raid_spec(data)
     if not MOUNT_ROOT.is_dir() or not os.access(MOUNT_ROOT, os.W_OK):
         raise AgentError(503, "Dedicated mount root is not writable")
@@ -972,11 +979,69 @@ def restore_managed_mounts():
             print(f"Managed disk {uuid} was not mounted: {exc}", flush=True)
 
 
+def _has_active_apt_sources():
+    if APT_SOURCES_LIST.is_file() and not APT_SOURCES_LIST.is_symlink():
+        for line in APT_SOURCES_LIST.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith(("deb ", "deb-src ")):
+                return True
+    if APT_SOURCES_DIR.is_dir():
+        for source_file in sorted((*APT_SOURCES_DIR.glob("*.list"), *APT_SOURCES_DIR.glob("*.sources"))):
+            if source_file.is_symlink() or not source_file.is_file():
+                continue
+            content = source_file.read_text(encoding="utf-8")
+            if source_file.suffix == ".list":
+                if any(line.strip().startswith(("deb ", "deb-src ")) for line in content.splitlines()):
+                    return True
+            elif re.search(r"(?m)^Types:\s*(?:[^#\n]*\bdeb\b)", content):
+                return True
+    return False
+
+
+def ensure_debian_apt_sources():
+    """Add official Debian sources only when the installed system has none."""
+    if _has_active_apt_sources():
+        return False
+    if OS_RELEASE.is_symlink() or not OS_RELEASE.is_file():
+        raise RuntimeError("Cannot configure Debian repositories: /etc/os-release is unavailable")
+    values = {}
+    for line in OS_RELEASE.read_text(encoding="utf-8").splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            values[key] = value.strip().strip('"').strip("'")
+    codename = values.get("VERSION_CODENAME", "")
+    if values.get("ID") != "debian" or not re.fullmatch(r"[a-z]+", codename):
+        raise RuntimeError(f"Automatic repository setup requires Debian VERSION_CODENAME (ID={values.get('ID')!r}, codename={codename!r})")
+    APT_SOURCES_DIR.mkdir(parents=True, exist_ok=True)
+    source_file = APT_SOURCES_DIR / "smbkdv-debian.sources"
+    if source_file.exists() or source_file.is_symlink():
+        raise RuntimeError("Refusing to overwrite existing SMBKDV Debian source configuration")
+    content = (
+        "Types: deb\n"
+        "URIs: http://deb.debian.org/debian\n"
+        f"Suites: {codename} {codename}-updates\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\n"
+        "Types: deb\n"
+        "URIs: http://security.debian.org/debian-security\n"
+        f"Suites: {codename}-security\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n"
+    )
+    fd = os.open(source_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as output:
+        output.write(content)
+        output.flush()
+        os.fsync(output.fileno())
+    return True
+
+
 def ensure_mdadm_available():
     if os.path.isfile(MDADM) and os.access(MDADM, os.X_OK):
         return
     if not os.path.isfile(SYSTEMD_RUN) or not os.path.isfile(APT_GET):
         raise RuntimeError("mdadm is missing and the isolated package installer is unavailable")
+
+    ensure_debian_apt_sources()
 
     def run_apt(suffix, arguments):
         unit = f"smbkdv-raid-dependency-{suffix}-{os.getpid()}"
@@ -1000,7 +1065,10 @@ def ensure_mdadm_available():
 
 def main():
     os.makedirs(SOCKET_DIR, mode=0o750, exist_ok=True)
-    ensure_mdadm_available()
+    try:
+        ensure_mdadm_available()
+    except RuntimeError as exc:
+        print(f"RAID dependency unavailable; disk agent will remain online: {exc}", flush=True)
     restore_managed_mounts()
     try:
         if not stat.S_ISSOCK(os.stat(SOCKET_PATH).st_mode):

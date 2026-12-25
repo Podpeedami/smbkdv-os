@@ -16,7 +16,7 @@ class DebianAptSourceTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         (self.root / "etc").mkdir()
         (self.root / "etc/os-release").write_text(
-            'ID=debian\\nVERSION_CODENAME=trixie\\n', encoding="utf-8"
+            "ID=debian" + chr(10) + "VERSION_CODENAME=trixie" + chr(10), encoding="utf-8"
         )
 
     def tearDown(self):
@@ -34,13 +34,13 @@ class DebianAptSourceTests(unittest.TestCase):
     def test_preserves_existing_active_sources(self):
         sources_list = self.root / "etc/apt/sources.list"
         sources_list.parent.mkdir(parents=True)
-        sources_list.write_text("deb https://mirror.example/debian trixie main\\n")
+        sources_list.write_text("deb https://mirror.example/debian trixie main" + chr(10))
         self.assertFalse(_ensure_debian_apt_sources(self.root))
         self.assertFalse((self.root / "etc/apt/sources.list.d/smbkdv-debian.sources").exists())
 
     def test_rejects_non_debian_target(self):
         (self.root / "etc/os-release").write_text(
-            'ID=ubuntu\\nVERSION_CODENAME=noble\\n', encoding="utf-8"
+            "ID=ubuntu" + chr(10) + "VERSION_CODENAME=noble" + chr(10), encoding="utf-8"
         )
         with self.assertRaises(RuntimeError):
             _ensure_debian_apt_sources(self.root)

@@ -230,6 +230,12 @@ class RaidServiceSandboxTests(unittest.TestCase):
         self.assertIn("PrivateDevices=no", unit)
         self.assertIn("CAP_SYS_ADMIN", unit)
 
+    def test_disk_agent_allows_mdadm_runtime_state_writes(self):
+        from pathlib import Path
+
+        unit = Path(__file__).with_name("smb-disk-agent.service").read_text(encoding="utf-8")
+        self.assertRegex(unit, r"(?m)^ReadWritePaths=.*(?:^|\s)/run/mdadm(?:\s|$)")
+
 
 if __name__ == "__main__":
     unittest.main()

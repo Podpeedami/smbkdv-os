@@ -177,6 +177,10 @@ export default function DiskPage() {
   const [mountingPartition, setMountingPartition] = useState("");
   const [unmountingDevice, setUnmountingDevice] = useState("");
   const [operationMessage, setOperationMessage] = useState("");
+  const [selectedRaidDisks, setSelectedRaidDisks] = useState([]);
+  const [raidLevel, setRaidLevel] = useState("raid1");
+  const [raidName, setRaidName] = useState("data");
+  const [creatingRaid, setCreatingRaid] = useState(false);
 
   const load = useCallback(async (background = false) => {
     if (background) setRefreshing(true);
@@ -360,6 +364,69 @@ export default function DiskPage() {
   }, [load]);
 
   const disks = inventory?.devices || [];
+  const eligibleRaidDisks = disks.filter((device) => {
+    const nodes = [device, ...(device.children || [])];
+    return device.type === "disk" && !device.ro && !device.rm &&
+      Boolean(device.serial) && Boolean(device["maj:min"]) &&
+      !nodes.some((node) => (node.mountpoints || []).some(Boolean));
+  });
+
+  const createRaid = useCallback(async () => {
+    const selected = eligibleRaidDisks.filter((device) =>
+      selectedRaidDisks.includes(device.path || device.name)
+    );
+    if (selected.length < 2 || selected.length > 8) {
+      setError("Для RAID выберите от 2 до 8 свободных дисков.");
+      return;
+    }
+    const label = raidLevel.toUpperCase();
+    const paths = selected.map((device) => device.path || device.name);
+    const accepted = window.confirm(
+      "ВНИМАНИЕ: создание " + label + " полностью уничтожит все данные на выбранных дисках:\\n\\n" +
+      paths.join(", ") + "\\n\\n" +
+      "RAID 0 не имеет отказоустойчивости: отказ одного диска уничтожит весь массив. RAID 1 зеркалирует данные, но не заменяет резервное копирование.\\n\\nПродолжить?"
+    );
+    if (!accepted) return;
+    const phrase = "CREATE " + label + " " + raidName;
+    const confirmation = window.prompt("Для подтверждения введите точно: " + phrase);
+    if (confirmation !== phrase) {
+      setOperationMessage("Создание RAID отменено: подтверждающая фраза не совпала.");
+      return;
+    }
+    setCreatingRaid(true);
+    setError("");
+    setOperationMessage("");
+    try {
+      const response = await fetch(API + "/raid/create", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-token": localStorage.getItem("smb_token") || ""
+        },
+        body: JSON.stringify({
+          level: raidLevel,
+          name: raidName,
+          disks: selected.map((device) => ({
+            device: device.path || device.name,
+            expected_serial: device.serial,
+            expected_maj_min: device["maj:min"],
+            expected_size: device.size
+          })),
+          confirm: phrase
+        })
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.detail || body.message || ("HTTP " + response.status));
+      setOperationMessage("Массив " + label + " создан и подключён: " + body.mountpoint + ". UUID: " + body.uuid + ".");
+      setSelectedRaidDisks([]);
+      await load(true);
+    } catch (err) {
+      setError(err.message || "Не удалось создать RAID-массив");
+    } finally {
+      setCreatingRaid(false);
+    }
+  }, [eligibleRaidDisks, selectedRaidDisks, raidLevel, raidName, load]);
+
   const partitionCount = disks.reduce(
     (total, disk) => total + (disk.children?.length || 0),
     0
@@ -386,6 +453,58 @@ export default function DiskPage() {
         </div>
       </div>
       {operationMessage && <div className="diskSuccess"><CheckCircle2 />{operationMessage}</div>}
+
+      <section className="raidCreatePanel">
+        <div>
+          <h2>Программный RAID</h2>
+          <p>Создавайте RAID 0 или RAID 1 из свободных физических дисков. Выбранные диски будут полностью очищены.</p>
+        </div>
+        {inventory?.raid_supported ? (
+          <>
+            <div className="raidCreateOptions">
+              <label>Уровень RAID
+                <select value={raidLevel} onChange={(event) => setRaidLevel(event.target.value)}>
+                  <option value="raid1">RAID 1 — зеркало</option>
+                  <option value="raid0">RAID 0 — объединение</option>
+                </select>
+              </label>
+              <label>Имя массива
+                <input value={raidName} maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,23}" onChange={(event) => setRaidName(event.target.value)} />
+              </label>
+            </div>
+            <div className="raidDiskChoices">
+              {eligibleRaidDisks.map((device) => {
+                const path = device.path || device.name;
+                const checked = selectedRaidDisks.includes(path);
+                return (
+                  <label key={path}>
+                    <input type="checkbox" checked={checked} disabled={creatingRaid || (!checked && selectedRaidDisks.length >= 8)} onChange={(event) => setSelectedRaidDisks((current) => event.target.checked ? [...current, path] : current.filter((item) => item !== path))} />
+                    <span><b>{path}</b> · {formatBytes(device.size)} · {device.model || "Модель не определена"} · {device.serial}</span>
+                  </label>
+                );
+              })}
+              {!eligibleRaidDisks.length && <span>Нет свободных дисков, подходящих для RAID.</span>}
+            </div>
+            <button className="primary" onClick={createRaid} disabled={creatingRaid || selectedRaidDisks.length < 2 || selectedRaidDisks.length > 8 || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/.test(raidName)}>
+              {creatingRaid ? "Создание массива..." : "Создать " + raidLevel.toUpperCase()}
+            </button>
+          </>
+        ) : (
+          <p className="raidDependencyNotice">Поддержка RAID требует mdadm. Компонент устанавливается автоматически при первом запуске дискового агента после OTA-обновления.</p>
+        )}
+        {!!inventory?.raid_arrays?.length && (
+          <div className="raidArrayList">
+            <h3>Обнаруженные массивы</h3>
+            {inventory.raid_arrays.map((array) => (
+              <div key={array.uuid || array.device}>
+                <b>{array.device}</b>
+                <span>{String(array.level).toUpperCase()} · {array.state} · {array.raid_devices} диска(ов) · UUID {array.uuid || "не определён"}</span>
+                <span>Монтирование: {(array.mountpoints || []).join(", ") || "не смонтирован"}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {error && (
         <div className="diskError">

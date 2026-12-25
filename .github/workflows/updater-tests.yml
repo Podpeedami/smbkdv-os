@@ -4,8 +4,10 @@ on:
   push:
     branches:
       - feat/smb-user-password-confirmation
+      - feature/raid0-raid1-ota
     paths:
       - "updater/**"
+      - "vendor/smb-manager/**"
       - "installer/backend/native_provision.py"
       - "installer/backend/test_native_provision.py"
       - "installer/build-live-iso.sh"
@@ -14,8 +16,10 @@ on:
   pull_request:
     branches:
       - feat/smb-user-password-confirmation
+      - feature/raid0-raid1-ota
     paths:
       - "updater/**"
+      - "vendor/smb-manager/**"
       - "installer/backend/native_provision.py"
       - "installer/backend/test_native_provision.py"
       - "installer/build-live-iso.sh"
@@ -47,5 +51,17 @@ jobs:
           PYTHONPATH: installer/backend
         run: |
           python3 -m unittest test_native_provision test_install_plan test_debian_bootstrap -v
+      - name: Run host disk-agent tests
+        working-directory: vendor/smb-manager/disk-agent
+        run: |
+          python3 -m py_compile agent.py test_agent.py
+          python3 -m unittest test_agent -v
+      - name: Compile SMB Manager backend
+        run: python3 -m py_compile vendor/smb-manager/backend/app/main.py
+      - name: Build SMB Manager frontend
+        working-directory: vendor/smb-manager/frontend
+        run: |
+          npm ci
+          npm run build
       - name: Validate ISO build script
         run: bash -n installer/build-live-iso.sh

@@ -17,8 +17,8 @@ RestartSec=3
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-# mdadm creates arrays through /sys/module/md_mod/parameters/new_array.
-# Keep module loading blocked, but allow this narrowly scoped sysfs control path.
+# mdadm must write /sys/module/md_mod/parameters/new_array to allocate an array.
+# This dedicated root service needs sysfs writes; module loading remains blocked.
 ProtectKernelTunables=no
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

@@ -7,7 +7,43 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from native_provision import _patch_smb_frontend, install_native_stack
+from native_provision import _ensure_debian_apt_sources, _patch_smb_frontend, install_native_stack
+
+
+class DebianAptSourceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "etc").mkdir()
+        (self.root / "etc/os-release").write_text(
+            'ID=debian\\nVERSION_CODENAME=trixie\\n', encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_creates_official_sources_when_target_has_none(self):
+        self.assertTrue(_ensure_debian_apt_sources(self.root))
+        sources = self.root / "etc/apt/sources.list.d/smbkdv-debian.sources"
+        content = sources.read_text(encoding="utf-8")
+        self.assertIn("Suites: trixie trixie-updates", content)
+        self.assertIn("Suites: trixie-security", content)
+        self.assertIn("Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg", content)
+        self.assertEqual(sources.stat().st_mode & 0o777, 0o644)
+
+    def test_preserves_existing_active_sources(self):
+        sources_list = self.root / "etc/apt/sources.list"
+        sources_list.parent.mkdir(parents=True)
+        sources_list.write_text("deb https://mirror.example/debian trixie main\\n")
+        self.assertFalse(_ensure_debian_apt_sources(self.root))
+        self.assertFalse((self.root / "etc/apt/sources.list.d/smbkdv-debian.sources").exists())
+
+    def test_rejects_non_debian_target(self):
+        (self.root / "etc/os-release").write_text(
+            'ID=ubuntu\\nVERSION_CODENAME=noble\\n', encoding="utf-8"
+        )
+        with self.assertRaises(RuntimeError):
+            _ensure_debian_apt_sources(self.root)
 
 
 class NativeProvisionTests(unittest.TestCase):

@@ -261,5 +261,51 @@ class ApplyUpdateTests(unittest.TestCase):
         self.assertIn("smb-manager.service", restarted)
 
 
+    def test_disk_agent_systemd_unit_is_installed_backed_up_and_restarted(self):
+        unit = self.staging / "disk-agent/smb-disk-agent.service"
+        unit.parent.mkdir(parents=True)
+        unit.write_text(
+            "[Service]\nRuntimeDirectory=smb-disk-agent mdadm\n"
+            "CapabilityBoundingSet=CAP_SYS_ADMIN CAP_MKNOD\n",
+            encoding="utf-8",
+        )
+
+        installed = self.root / "etc/systemd/system/smb-disk-agent.service"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("[Service]\nOLD UNIT\n", encoding="utf-8")
+
+        restarted = []
+        services = apply_update(
+            self.staging, self.root, self.backup,
+            restart_services=lambda items: restarted.extend(items),
+            health_check=lambda: True,
+        )
+
+        self.assertIn("RuntimeDirectory=smb-disk-agent mdadm", installed.read_text())
+        self.assertIn("CAP_MKNOD", installed.read_text())
+        self.assertEqual(
+            (self.backup / "etc/systemd/system/smb-disk-agent.service").read_text(),
+            "[Service]\nOLD UNIT\n",
+        )
+        self.assertIn("smb-disk-agent.service", services)
+        self.assertIn("smb-disk-agent.service", restarted)
+
+    def test_disk_agent_unit_is_rolled_back_when_health_check_fails(self):
+        unit = self.staging / "disk-agent/smb-disk-agent.service"
+        unit.parent.mkdir(parents=True)
+        unit.write_text("[Service]\nNEW UNIT\n", encoding="utf-8")
+
+        installed = self.root / "etc/systemd/system/smb-disk-agent.service"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("[Service]\nOLD UNIT\n", encoding="utf-8")
+
+        with self.assertRaises(ApplyError):
+            apply_update(
+                self.staging, self.root, self.backup,
+                restart_services=lambda items: None,
+                health_check=lambda: False,
+            )
+
+        self.assertEqual(installed.read_text(), "[Service]\nOLD UNIT\n")
 if __name__ == "__main__":
     unittest.main()

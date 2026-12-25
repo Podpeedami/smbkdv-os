@@ -17,7 +17,9 @@ RestartSec=3
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-ProtectKernelTunables=yes
+# mdadm creates arrays through /sys/module/md_mod/parameters/new_array.
+# Keep module loading blocked, but allow this narrowly scoped sysfs control path.
+ProtectKernelTunables=no
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes

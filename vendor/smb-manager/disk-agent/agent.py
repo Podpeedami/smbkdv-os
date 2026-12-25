@@ -1010,7 +1010,7 @@ def ensure_debian_apt_sources():
             values[key] = value.strip().strip('"').strip("'")
     codename = values.get("VERSION_CODENAME", "")
     if values.get("ID") != "debian" or not re.fullmatch(r"[a-z]+", codename):
-        raise RuntimeError("Automatic repository setup is supported only on Debian releases with VERSION_CODENAME")
+        raise RuntimeError(f"Automatic repository setup requires Debian VERSION_CODENAME (ID={values.get('ID')!r}, codename={codename!r})")
     APT_SOURCES_DIR.mkdir(parents=True, exist_ok=True)
     source_file = APT_SOURCES_DIR / "smbkdv-debian.sources"
     if source_file.exists() or source_file.is_symlink():

@@ -161,6 +161,7 @@ def build_release(version, private_key, public_key, output_dir):
             dashboard / "index.html",
             ROOT / "vendor/smb-manager/backend/app/main.py",
             ROOT / "vendor/smb-manager/disk-agent/agent.py",
+            ROOT / "vendor/smb-manager/disk-agent/smb-disk-agent.service",
             ROOT / "network-agent/agent.py",
             ROOT / "network-config-agent/agent.py",
             ROOT / "network-config-agent/config.py",
@@ -200,6 +201,11 @@ def build_release(version, private_key, public_key, output_dir):
                 archive,
                 ROOT / "vendor/smb-manager/disk-agent/agent.py",
                 "disk-agent/agent.py",
+            )
+            add_file(
+                archive,
+                ROOT / "vendor/smb-manager/disk-agent/smb-disk-agent.service",
+                "disk-agent/smb-disk-agent.service",
             )
             add_file(
                 archive,

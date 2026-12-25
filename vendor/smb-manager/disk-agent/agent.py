@@ -360,6 +360,17 @@ def _write_mdadm_array_config(array_path):
         temporary.unlink(missing_ok=True)
 
 
+def build_mdadm_create_args(level, name, paths):
+    args = [
+        MDADM, "--create", f"/dev/md/{name}", "--run", "--metadata=1.2",
+        f"--level={level}", f"--raid-devices={len(paths)}",
+        f"--name={name}", "--force",
+    ]
+    if level == "raid1":
+        args.append("--bitmap=internal")
+    return args
+
+
 def create_raid_array(data):
     try:
         ensure_mdadm_available()
@@ -393,13 +404,7 @@ def create_raid_array(data):
         command([WIPEFS, "--all", "--force", path], timeout=30)
         command([SGDISK, "--zap-all", path], timeout=30)
         command([PARTPROBE, path], timeout=10)
-    mdadm_args = [
-        MDADM, "--create", array_path, "--run", "--metadata=1.2",
-        f"--level={level}", f"--raid-devices={len(paths)}",
-        f"--name=smbkdv:{name}", "--force",
-    ]
-    if level == "raid1":
-        mdadm_args.append("--bitmap=internal")
+    mdadm_args = build_mdadm_create_args(level, name, paths)
     command([*mdadm_args, *paths], timeout=300)
     command([UDEVADM, "settle", "--timeout=30"], timeout=35)
     if not os.path.exists(array_path) or not stat.S_ISBLK(os.stat(array_path).st_mode):

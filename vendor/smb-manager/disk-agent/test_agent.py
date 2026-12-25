@@ -97,6 +97,14 @@ class CleanDeviceTests(unittest.TestCase):
 
 
 class RaidValidationTests(unittest.TestCase):
+    def test_mdadm_create_uses_posix_compatible_array_name(self):
+        args = agent.build_mdadm_create_args(
+            "raid1", "data", ["/dev/sdb", "/dev/sdc"]
+        )
+        self.assertIn("--name=data", args)
+        self.assertNotIn("--name=smbkdv:data", args)
+        self.assertIn("--bitmap=internal", args)
+
     def disk(self, path, serial):
         return {
             "device": path,

@@ -361,7 +361,11 @@ def _write_mdadm_array_config(array_path):
 
 
 def create_raid_array(data):
-    try:\n        ensure_mdadm_available()\n    except RuntimeError as exc:\n        raise AgentError(503, f"RAID dependency unavailable: {exc}") from exc\n    level, name, devices = validate_raid_spec(data)
+    try:
+        ensure_mdadm_available()
+    except RuntimeError as exc:
+        raise AgentError(503, f"RAID dependency unavailable: {exc}") from exc
+    level, name, devices = validate_raid_spec(data)
     if not MOUNT_ROOT.is_dir() or not os.access(MOUNT_ROOT, os.W_OK):
         raise AgentError(503, "Dedicated mount root is not writable")
     if not FSTAB.is_file() or not os.access(FSTAB, os.W_OK):

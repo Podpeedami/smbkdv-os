@@ -1,9 +1,53 @@
 #!/usr/bin/env python3
 """Regression tests for disk-agent inventory normalization."""
 import unittest
+from unittest.mock import patch
 
 import agent
 
+
+
+class AptSourceBootstrapTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = __import__("pathlib").Path(self.temp.name)
+        self.os_release = self.base / "os-release"
+        self.sources_list = self.base / "sources.list"
+        self.sources_dir = self.base / "sources.list.d"
+        self.sources_dir.mkdir()
+        self.sources_file = self.sources_dir / "smbkdv-debian.sources"
+        self.patches = [
+            patch.object(agent, "OS_RELEASE", self.os_release),
+            patch.object(agent, "APT_SOURCES_LIST", self.sources_list),
+            patch.object(agent, "APT_SOURCES_DIR", self.sources_dir),
+        ]
+        for item in self.patches:
+            item.start()
+
+    def tearDown(self):
+        for item in reversed(self.patches):
+            item.stop()
+        self.temp.cleanup()
+
+    def test_creates_official_trixie_sources_when_none_exist(self):
+        self.os_release.write_text("ID=debian" + chr(10) + "VERSION_CODENAME=trixie" + chr(10))
+        self.assertTrue(agent.ensure_debian_apt_sources())
+        content = self.sources_file.read_text()
+        self.assertIn("Suites: trixie trixie-updates", content)
+        self.assertIn("Suites: trixie-security", content)
+        self.assertIn("Components: main contrib non-free non-free-firmware", content)
+        self.assertEqual(self.sources_file.stat().st_mode & 0o777, 0o644)
+
+    def test_does_not_replace_existing_active_sources(self):
+        self.sources_list.write_text("deb https://mirror.example/debian trixie main" + chr(10))
+        self.assertFalse(agent.ensure_debian_apt_sources())
+        self.assertFalse(self.sources_file.exists())
+
+    def test_rejects_non_debian_target(self):
+        self.os_release.write_text("ID=ubuntu" + chr(10) + "VERSION_CODENAME=noble" + chr(10))
+        with self.assertRaises(RuntimeError):
+            agent.ensure_debian_apt_sources()
 
 class CleanDeviceTests(unittest.TestCase):
     def test_deduplicates_mountpoints_preserving_order(self):
@@ -50,6 +94,162 @@ class CleanDeviceTests(unittest.TestCase):
         cleaned = agent.clean_device(raw)
 
         self.assertEqual(cleaned["mountpoints"], [None])
+
+
+class RaidKernelPreflightTests(unittest.TestCase):
+    def test_skips_modprobe_when_raid1_personality_is_already_active(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            mdstat = Path(directory) / "mdstat"
+            mdstat.write_text("Personalities : [raid1]" + chr(10))
+            with patch.object(agent, "command") as run:
+                agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
+        run.assert_not_called()
+
+    def test_loads_and_verifies_raid1_personality_when_not_active(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            mdstat = Path(directory) / "mdstat"
+            mdstat.write_text("Personalities :" + chr(10))
+
+            def load_personality(args, timeout):
+                self.assertEqual(args, ["/usr/sbin/modprobe", "raid1"])
+                self.assertEqual(timeout, 15)
+                mdstat.write_text("Personalities : [raid1]" + chr(10))
+
+            with patch.object(agent.os.path, "isfile", return_value=True), patch.object(agent.os, "access", return_value=True), patch.object(agent, "command", side_effect=load_personality) as run:
+                agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
+        run.assert_called_once()
+
+    def test_rejects_missing_kernel_personality_before_disk_operations(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            mdstat = Path(directory) / "mdstat"
+            mdstat.write_text("Personalities :" + chr(10))
+            with patch.object(agent.os.path, "isfile", return_value=True), patch.object(agent.os, "access", return_value=True), patch.object(agent, "command") as run:
+                with self.assertRaisesRegex(agent.AgentError, "disks were not modified"):
+                    agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
+        run.assert_called_once_with(["/usr/sbin/modprobe", "raid1"], timeout=15)
+
+    def test_reports_modprobe_failure_without_touching_disks(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            mdstat = Path(directory) / "mdstat"
+            mdstat.write_text("Personalities :" + chr(10))
+            with patch.object(agent.os.path, "isfile", return_value=True), patch.object(agent.os, "access", return_value=True), patch.object(agent, "command", side_effect=agent.AgentError(500, "Operation not permitted")):
+                with self.assertRaisesRegex(agent.AgentError, "Operation not permitted"):
+                    agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
+
+
+class RaidValidationTests(unittest.TestCase):
+    def test_mdadm_create_uses_posix_compatible_array_name(self):
+        args = agent.build_mdadm_create_args(
+            "raid1", "data", ["/dev/sdb", "/dev/sdc"]
+        )
+        self.assertIn("--name=data", args)
+        self.assertNotIn("--name=smbkdv:data", args)
+        self.assertIn("--bitmap=internal", args)
+
+    def disk(self, path, serial):
+        return {
+            "device": path,
+            "expected_serial": serial,
+            "expected_size": 1000000000,
+            "expected_maj_min": "8:16",
+        }
+
+    def test_accepts_two_unique_disks_for_raid1(self):
+        validated = [
+            {"path": "/dev/sdb", "serial": "disk-b"},
+            {"path": "/dev/sdc", "serial": "disk-c"},
+        ]
+        with patch.object(agent, "validate_target", side_effect=validated):
+            level, name, disks = agent.validate_raid_spec({
+                "level": "raid1", "name": "mirror",
+                "disks": [self.disk("/dev/sdb", "disk-b"), self.disk("/dev/sdc", "disk-c")],
+            })
+        self.assertEqual(level, "raid1")
+        self.assertEqual(name, "mirror")
+        self.assertEqual(disks, validated)
+
+    def test_rejects_unsupported_level(self):
+        with self.assertRaises(agent.AgentError):
+            agent.validate_raid_spec({"level": "raid5", "name": "data", "disks": []})
+
+    def test_rejects_too_few_disks(self):
+        with self.assertRaises(agent.AgentError):
+            agent.validate_raid_spec({
+                "level": "raid0", "name": "data",
+                "disks": [self.disk("/dev/sdb", "disk-b")],
+            })
+
+    def test_rejects_duplicate_device_paths(self):
+        disk = self.disk("/dev/sdb", "disk-b")
+        with self.assertRaises(agent.AgentError):
+            agent.validate_raid_spec({
+                "level": "raid1", "name": "mirror", "disks": [disk, dict(disk)],
+            })
+
+    def test_rejects_invalid_array_name(self):
+        with self.assertRaises(agent.AgentError):
+            agent.validate_raid_spec({
+                "level": "raid1", "name": "../root",
+                "disks": [self.disk("/dev/sdb", "disk-b"), self.disk("/dev/sdc", "disk-c")],
+            })
+
+    def test_rejects_duplicate_serial_numbers(self):
+        validated = [
+            {"path": "/dev/sdb", "serial": "same"},
+            {"path": "/dev/sdc", "serial": "same"},
+        ]
+        with patch.object(agent, "validate_target", side_effect=validated):
+            with self.assertRaises(agent.AgentError):
+                agent.validate_raid_spec({
+                    "level": "raid1", "name": "mirror",
+                    "disks": [self.disk("/dev/sdb", "same"), self.disk("/dev/sdc", "same")],
+                })
+
+
+
+class RaidServiceSandboxTests(unittest.TestCase):
+    def test_disk_agent_allows_mdadm_sysfs_array_creation_without_module_loading(self):
+        from pathlib import Path
+
+        unit = Path(__file__).with_name("smb-disk-agent.service").read_text(encoding="utf-8")
+        self.assertIn("ProtectKernelTunables=no", unit)
+        self.assertNotIn("ProtectKernelTunables=yes", unit)
+        self.assertIn("ProtectKernelModules=yes", unit)
+        self.assertIn("PrivateDevices=no", unit)
+        self.assertRegex(unit, r"(?m)^RuntimeDirectory=.*(?:^|\s)mdadm(?:\s|$)")
+        self.assertIn("CAP_SYS_ADMIN", unit)
+        self.assertRegex(unit, r"(?m)^CapabilityBoundingSet=.*(?:^|\s)CAP_MKNOD(?:\s|$)")
+
+    def test_disk_agent_allows_mdadm_runtime_state_writes(self):
+        from pathlib import Path
+
+        unit = Path(__file__).with_name("smb-disk-agent.service").read_text(encoding="utf-8")
+        self.assertRegex(unit, r"(?m)^ReadWritePaths=.*(?:^|\s)/run/mdadm(?:\s|$)")
+
+
+
+
+class RaidCreationOrderingTests(unittest.TestCase):
+    def test_raid_creation_does_not_pre_wipe_members_before_mdadm(self):
+        import inspect
+
+        source = inspect.getsource(agent.create_raid_array)
+        self.assertNotIn("WIPEFS", source)
+        self.assertNotIn("SGDISK", source)
+        self.assertIn("build_mdadm_create_args(level, name, paths)", source)
+        self.assertIn("command([*mdadm_args, *paths], timeout=300)", source)
 
 
 if __name__ == "__main__":

@@ -196,16 +196,30 @@ def parse_release_metadata(release: dict) -> dict:
         raise ValueError("invalid release assets")
 
     assets = {}
+    seen_assets = set()
     for item in raw_assets:
         if not isinstance(item, dict):
             raise ValueError("invalid release asset")
 
         name = item.get("name")
         url = item.get("browser_download_url")
-        if not isinstance(name, str) or name not in expected:
+        optional_bootstrap = (
+            isinstance(name, str)
+            and re.fullmatch(
+                r"smbkdv-bootstrap-[0-9]+\.[0-9]+\.[0-9]+"
+                r"\.tar\.gz(?:\.sha256)?",
+                name,
+            )
+        )
+        optional_iso = name == "smbkdv-os-debian13-amd64.iso"
+        if (
+            not isinstance(name, str)
+            or (name not in expected and not optional_bootstrap and not optional_iso)
+        ):
             raise ValueError("unexpected release asset")
-        if name in assets:
+        if name in seen_assets:
             raise ValueError("duplicate release asset")
+        seen_assets.add(name)
 
         if not isinstance(url, str):
             raise ValueError("invalid release asset URL")
@@ -226,7 +240,8 @@ def parse_release_metadata(release: dict) -> dict:
         ):
             raise ValueError("untrusted release asset URL")
 
-        assets[name] = url
+        if name in expected:
+            assets[name] = url
 
     if set(assets) != expected:
         raise ValueError("release is missing required assets")
@@ -253,9 +268,11 @@ ALLOWED_ASSET_HOSTS = {
 }
 ALLOWED_COMPONENTS = {
     "dashboard",
+    "smb-manager",
     "disk-agent",
     "network-agent",
     "network-config-agent",
+    "updater",
 }
 
 
@@ -642,12 +659,31 @@ def _restart_systemd_services(services: list[str]) -> None:
 
     allowed = {
         "smbkdv-dashboard.service",
+        "smb-manager.service",
         "smb-disk-agent.service",
         "smb-network-agent.service",
         "smb-network-config-agent.service",
     }
     if not services or any(item not in allowed for item in services):
         raise ApplyError("Refusing to restart an unapproved service")
+
+    reload_result = subprocess.run(
+        ["/usr/bin/systemctl", "daemon-reload"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+        check=False,
+    )
+    if reload_result.returncode != 0:
+        LOGGER.error(
+            "systemctl daemon-reload failed: returncode=%s stdout=%r stderr=%r",
+            reload_result.returncode,
+            reload_result.stdout[-2000:],
+            reload_result.stderr[-2000:],
+        )
+        raise ApplyError("Could not reload systemd unit definitions")
 
     result = subprocess.run(
         ["/usr/bin/systemctl", "restart", *services],
@@ -675,6 +711,7 @@ def _check_updated_services(services: list[str]) -> bool:
 
     allowed = {
         "smbkdv-dashboard.service",
+        "smb-manager.service",
         "smb-disk-agent.service",
         "smb-network-agent.service",
         "smb-network-config-agent.service",
@@ -737,7 +774,66 @@ def _check_updated_services(services: list[str]) -> bool:
 
             time.sleep(min(1.0, remaining))
 
+    if "smb-manager.service" in services:
+        deadline = time.monotonic() + 30.0
+
+        while True:
+            try:
+                request = urllib.request.Request(
+                    "http://127.0.0.1:8082/",
+                    headers={"Connection": "close"},
+                )
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    response.read(64)
+
+                if response.status == 200:
+                    LOGGER.info("SMB Manager HTTP health check passed")
+                    break
+
+                LOGGER.warning(
+                    "SMB Manager is not ready yet: HTTP %s",
+                    response.status,
+                )
+            except Exception as exc:
+                LOGGER.warning(
+                    "SMB Manager HTTP health check is not ready yet: %s",
+                    exc,
+                )
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                LOGGER.error(
+                    "SMB Manager did not become healthy within 30 seconds"
+                )
+                return False
+
+            time.sleep(min(1.0, remaining))
+
     return True
+
+
+def _recover_previous_self_update(helper: Path, request_path: Path) -> None:
+    """Safely finalize any previous helper transaction before creating a new handoff."""
+    if request_path.exists() or request_path.is_symlink():
+        raise UpdateError("A previous self-update request is still pending")
+
+    result = subprocess.run(
+        [str(helper), "recover"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if result.returncode:
+        detail = (result.stderr or result.stdout or "").strip()[-500:]
+        message = "Could not recover previous updater transaction"
+        if detail:
+            message += ": " + detail
+        raise UpdateError(message)
+
+    if request_path.exists() or request_path.is_symlink():
+        raise UpdateError("A previous self-update request is still pending")
 
 
 def install_prepared_update(
@@ -749,6 +845,7 @@ def install_prepared_update(
     restart_services=None,
     health_check=None,
     progress_callback=None,
+    job_id=None,
 ) -> dict:
     """Serialize OTA installations and reject concurrent install requests."""
     if not _INSTALL_LOCK.acquire(blocking=False):
@@ -772,6 +869,7 @@ def install_prepared_update(
             restart_services=restart_services,
             health_check=health_check,
             progress_callback=progress_callback,
+            job_id=job_id,
         )
     finally:
         _INSTALL_LOCK.release()
@@ -786,6 +884,7 @@ def _install_prepared_update_locked(
     restart_services=None,
     health_check=None,
     progress_callback=None,
+    job_id=None,
 ) -> dict:
     """Install a verified, unexpired, one-time prepared update."""
     if not isinstance(plan_id, str) or not re.fullmatch(r"[0-9a-f]{32}", plan_id):
@@ -828,6 +927,55 @@ def _install_prepared_update_locked(
         if progress_callback is not None:
             progress_callback("validating", 10, "Verified update plan and installed version")
         _write_plan_status(plan_path, plan, "installing")
+
+        has_updater = any(
+            (Path(current) / name).relative_to(payload).as_posix().startswith("updater/")
+            for current, _, names in os.walk(payload, followlinks=False)
+            for name in names
+        )
+        if has_updater and Path(install_root).resolve() == Path("/"):
+            if not isinstance(job_id, str) or not JOB_ID_RE.fullmatch(job_id):
+                raise UpdateError("A valid install job ID is required for updater self-update")
+            helper = Path("/usr/libexec/smbkdv-updater-helper")
+            if not helper.is_file() or helper.is_symlink():
+                raise UpdateError("Standalone updater helper is not installed")
+            request_path = Path(state_dir) / "self-update-request.json"
+            request_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _recover_previous_self_update(helper, request_path)
+            request_data = {
+                "plan_id": plan_id,
+                "job_id": job_id,
+                "version": plan["version"],
+            }
+            with request_path.open("x", encoding="utf-8") as request_stream:
+                json.dump(request_data, request_stream, separators=(",", ":"))
+                request_stream.write("\n")
+                request_stream.flush()
+                os.fsync(request_stream.fileno())
+            os.chmod(request_path, 0o600)
+            _update_job(
+                state_dir, job_id, status="running",
+                phase="self_update_handoff", progress=20,
+                message="Handing updater replacement to isolated helper",
+            )
+            result = subprocess.run(
+                [
+                    "systemctl", "start", "--no-block",
+                    "smbkdv-updater-self-update.service",
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, timeout=15, check=False,
+            )
+            if result.returncode:
+                request_path.unlink(missing_ok=True)
+                raise UpdateError(
+                    "Could not hand off updater self-update: "
+                    + (result.stderr or "").strip()[-500:]
+                )
+            return {
+                "ok": True, "phase": "handed_off", "version": plan["version"],
+                "message": "Updater self-update handed off to the isolated helper.",
+            }
 
         backup_root = Path(state_dir) / "backups"
         backup_root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -970,8 +1118,10 @@ def _run_install_job(
         )
         result = install_prepared_update(
             plan_id, version, state_dir=state_dir, install_root=install_root,
-            progress_callback=progress,
+            progress_callback=progress, job_id=job_id,
         )
+        if result.get("ok") is True and result.get("phase") == "handed_off":
+            return
         if result.get("ok") is True and result.get("phase") == "installed":
             _update_job(
                 state_dir, job_id, status="succeeded", phase="installed",
@@ -1092,6 +1242,7 @@ def _services_for_payload(payload: Path) -> list[str]:
     services = set()
     prefixes = (
         ("dashboard/", "smbkdv-dashboard.service"),
+        ("smb-manager/", "smb-manager.service"),
         ("disk-agent/", "smb-disk-agent.service"),
         ("network-agent/", "smb-network-agent.service"),
         ("network-config-agent/", "smb-network-config-agent.service"),

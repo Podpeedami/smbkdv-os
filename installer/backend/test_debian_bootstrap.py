@@ -222,6 +222,11 @@ class DebianBootstrapTests(unittest.TestCase):
         self.assertIn("systemd", apt_install)
         self.assertNotIn("systemd-networkd", apt_install)
         self.assertIn("systemd-resolved", apt_install)
+        self.assertIn("firmware-amd-graphics", apt_install)
+        self.assertIn("firmware-realtek", apt_install)
+        self.assertIn("wireless-regdb", apt_install)
+        initramfs_index = commands.index(["chroot", "/tmp/smbkdv-bootstrap-uefi-success", "update-initramfs", "-u", "-k", "all"])
+        self.assertGreater(initramfs_index, commands.index(apt_install))
 
         resolv_link = next(
             cmd for cmd in commands

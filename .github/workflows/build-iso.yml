@@ -3,7 +3,7 @@ name: Build SMBKDV OS ISO
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, ci/github-iso-build]
     paths:
       - "VERSION"
       - "updater/**"
@@ -84,6 +84,8 @@ jobs:
               export DEBIAN_FRONTEND=noninteractive
 
               echo "==> Installing ISO and payload build dependencies"
+              sed -i "s/^Components: main$/Components: main contrib non-free non-free-firmware/" /etc/apt/sources.list.d/debian.sources
+              grep -q "non-free-firmware" /etc/apt/sources.list.d/debian.sources
               apt-get update
               apt-get install -y --no-install-recommends \
                 ca-certificates curl debootstrap live-build xorriso \
@@ -103,7 +105,8 @@ jobs:
                 ca-certificates curl gnupg locales keyboard-configuration tzdata \
                 grub-common nano acl gdisk e2fsprogs iproute2 parted python3 \
                 python3-venv samba samba-common-bin smbclient util-linux \
-                openssl libcrypt1 systemd-resolved
+                openssl libcrypt1 systemd-resolved firmware-amd-graphics \
+                firmware-realtek wireless-regdb
               # BIOS and UEFI GRUB packages conflict; download their closures separately.
               apt-get --download-only install -y grub-pc
               apt-get --download-only install -y grub-efi-amd64 shim-signed
@@ -129,7 +132,7 @@ jobs:
               OFFLINE_PAYLOAD=/tmp/smbkdv-offline-payload \
               BUILD_DIR=/workspace/.live-build-ci \
               OUT_DIR=/workspace/dist-ci \
-                /workspace/installer/build-live-iso.sh
+                bash /workspace/installer/build-live-iso.sh
             '
           docker rm smbdkv-live-build
           test -s "$GITHUB_WORKSPACE/dist-ci/smbkdv-os-debian13-amd64.iso"

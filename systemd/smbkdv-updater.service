@@ -1,7 +1,7 @@
 [Unit]
 Description=SMBKDV OS secure update service
-After=local-fs.target
-Before=smbkdv-dashboard.service
+After=local-fs.target smbkdv-updater-recovery.service
+Requires=smbkdv-updater-recovery.service
 
 [Service]
 Type=simple
@@ -19,7 +19,7 @@ StateDirectoryMode=0700
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/smbkdv-updater /opt/smbkdv-dashboard /opt/smb-disk-agent /opt/smb-network-agent /opt/smb-network-config-agent /etc/smbkdv
+ReadWritePaths=/var/lib/smbkdv-updater /opt/smbkdv-dashboard /opt/smb-manager /opt/smb-disk-agent /opt/smb-network-agent /opt/smb-network-config-agent /etc/smbkdv
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

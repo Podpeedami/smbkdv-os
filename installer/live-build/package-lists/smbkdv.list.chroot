@@ -28,3 +28,6 @@ e2fsprogs
 parted
 nano
 feh
+firmware-amd-graphics
+firmware-realtek
+wireless-regdb

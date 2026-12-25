@@ -21,8 +21,18 @@ MKFS_EXT4 = "/usr/sbin/mkfs.ext4"
 PARTPROBE = "/usr/sbin/partprobe"
 SYSTEMD_ESCAPE = "/usr/bin/systemd-escape"
 SYSTEMCTL = "/usr/bin/systemctl"
+SYSTEMD_RUN = "/usr/bin/systemd-run"
+APT_GET = "/usr/bin/apt-get"
 UDEVADM = "/usr/bin/udevadm"
 FINDMNT = "/usr/bin/findmnt"
+MDADM = "/usr/sbin/mdadm"
+WIPEFS = "/usr/sbin/wipefs"
+MODPROBE = "/usr/sbin/modprobe"
+MDADM_CONF = Path("/etc/mdadm/mdadm.conf")
+OS_RELEASE = Path("/etc/os-release")
+APT_SOURCES_LIST = Path("/etc/apt/sources.list")
+APT_SOURCES_DIR = Path("/etc/apt/sources.list.d")
+RAID_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}$")
 COLUMNS = "NAME,KNAME,PATH,TYPE,MAJ:MIN,SIZE,RO,RM,TRAN,MODEL,SERIAL,FSTYPE,FSVER,LABEL,UUID,MOUNTPOINTS,PKNAME"
 MOUNT_ROOT = Path("/mnt/smb-manager")
 OPERATION_LOCK = Path("/run/smb-disk-agent/operation.lock")
@@ -72,10 +82,52 @@ def clean_device(device):
     return item
 
 
+def raid_inventory():
+    if not os.path.isfile(MDADM) or not os.access(MDADM, os.X_OK):
+        return []
+    scan = subprocess.run(
+        [MDADM, "--detail", "--scan"],
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    if scan.returncode != 0:
+        raise AgentError(503, "Unable to inspect software RAID arrays")
+    arrays = []
+    for line in scan.stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 2 or fields[0] != "ARRAY":
+            continue
+        device = fields[1]
+        if not DEVICE_RE.fullmatch(device):
+            continue
+        detail = command([MDADM, "--detail", "--export", device], timeout=15)
+        values = dict(entry.split("=", 1) for entry in detail.splitlines() if "=" in entry)
+        try:
+            uuid = command([BLKID, "-s", "UUID", "-o", "value", device], timeout=10)
+        except AgentError:
+            uuid = ""
+        target = MOUNT_ROOT / uuid if uuid and UUID_RE.fullmatch(uuid) else None
+        arrays.append({
+            "device": device,
+            "name": values.get("MD_NAME", "").split(":", 1)[-1],
+            "level": values.get("MD_LEVEL", ""),
+            "uuid": uuid,
+            "state": values.get("MD_STATE", "unknown"),
+            "raid_devices": int(values.get("MD_DEVICES", "0") or 0),
+            "mountpoints": [str(target)] if target and os.path.ismount(target) else [],
+        })
+    return arrays
+
+
 def inventory():
     raw = raw_inventory()
     devices = [item for entry in raw if (item := clean_device(entry)) is not None]
-    return {"schema_version": 1, "read_only": True, "devices": devices}
+    return {
+        "schema_version": 1,
+        "read_only": True,
+        "devices": devices,
+        "raid_supported": os.path.isfile(MDADM) and os.access(MDADM, os.X_OK),
+        "raid_arrays": raid_inventory(),
+    }
 
 
 def flatten(devices):
@@ -243,6 +295,218 @@ def prepare_disk(data):
     }
 
 
+ 
+def validate_raid_spec(data):
+    level = data.get("level")
+    name = data.get("name")
+    selected = data.get("disks")
+    if level not in {"raid0", "raid1"}:
+        raise AgentError(400, "Only RAID 0 and RAID 1 are supported")
+    if not isinstance(name, str) or not RAID_NAME_RE.fullmatch(name):
+        raise AgentError(400, "RAID name must contain 1-24 letters, digits, underscores or hyphens")
+    if not isinstance(selected, list) or not 2 <= len(selected) <= 8:
+        raise AgentError(400, "Select between 2 and 8 physical disks")
+    paths = [item.get("device") for item in selected if isinstance(item, dict)]
+    if len(paths) != len(selected) or len(set(paths)) != len(paths):
+        raise AgentError(400, "RAID disk selection is invalid or contains duplicates")
+    if (Path("/dev/md") / name).exists():
+        raise AgentError(409, "An array with this name already exists")
+    validated = []
+    serials = set()
+    for item in selected:
+        device = validate_target(item)
+        serial = device.get("serial")
+        if serial in serials:
+            raise AgentError(409, "Selected disks do not have unique serial numbers")
+        serials.add(serial)
+        validated.append(device)
+    return level, name, validated
+
+
+def _write_mdadm_array_config(array_path):
+    scan = command([MDADM, "--detail", "--scan"], timeout=15)
+    entries = [
+        line.strip() for line in scan.splitlines()
+        if line.strip().startswith("ARRAY ")
+        and len(line.split()) >= 2
+        and line.split()[1] == array_path
+        and "UUID=" in line
+    ]
+    if len(entries) != 1:
+        raise AgentError(500, "Unable to identify the new RAID array in mdadm scan output")
+    MDADM_CONF.parent.mkdir(parents=True, exist_ok=True)
+    if MDADM_CONF.is_symlink():
+        raise AgentError(503, "mdadm configuration must not be a symbolic link")
+    existing = MDADM_CONF.read_text(encoding="utf-8") if MDADM_CONF.exists() else ""
+    if any(
+        len(fields := line.split()) >= 2 and fields[0] == "ARRAY"
+        and fields[1] == array_path
+        for line in existing.splitlines()
+    ):
+        raise AgentError(409, "RAID array is already registered in mdadm.conf")
+    updated = existing
+    if updated and not updated.endswith("\n"):
+        updated += "\n"
+    updated += entries[0] + "\n"
+    fd, temporary_name = tempfile.mkstemp(prefix=".mdadm.conf.", dir=str(MDADM_CONF.parent))
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write(updated)
+            output.flush()
+            os.fsync(output.fileno())
+        os.chmod(temporary, stat.S_IMODE(MDADM_CONF.stat().st_mode) if MDADM_CONF.exists() else 0o644)
+        os.replace(temporary, MDADM_CONF)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def build_mdadm_create_args(level, name, paths):
+    args = [
+        MDADM, "--create", f"/dev/md/{name}", "--run", "--metadata=1.2",
+        f"--level={level}", f"--raid-devices={len(paths)}",
+        f"--name={name}", "--force",
+    ]
+    if level == "raid1":
+        args.append("--bitmap=internal")
+    return args
+
+
+def ensure_raid_kernel_support(level, modprobe=MODPROBE, mdstat_path=Path("/proc/mdstat")):
+    """Verify an active RAID personality, loading it only when necessary."""
+    personality = {"raid0": "raid0", "raid1": "raid1"}.get(level)
+    if personality is None:
+        raise AgentError(400, "Unsupported RAID level")
+
+    def read_personalities():
+        try:
+            return mdstat_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise AgentError(
+                503,
+                f"Unable to verify kernel RAID support; disks were not modified: {exc}",
+            ) from exc
+
+    # A sandboxed service may be allowed to inspect /proc/mdstat but not load
+    # kernel modules. Do not invoke modprobe when the requested personality is
+    # already active.
+    if f"[{personality}]" in read_personalities():
+        return
+
+    if not os.path.isfile(modprobe) or not os.access(modprobe, os.X_OK):
+        raise AgentError(
+            503,
+            "Kernel RAID support unavailable: modprobe is missing; disks were not modified",
+        )
+
+    try:
+        command([modprobe, personality], timeout=15)
+    except AgentError as exc:
+        raise AgentError(
+            503,
+            f"Kernel RAID support for {personality} is unavailable; disks were not modified: {exc}",
+        ) from exc
+
+    if f"[{personality}]" not in read_personalities():
+        raise AgentError(
+            503,
+            f"Kernel RAID personality {personality} is not active; disks were not modified",
+        )
+
+
+def create_raid_array(data):
+    try:
+        ensure_mdadm_available()
+    except RuntimeError as exc:
+        raise AgentError(503, f"RAID dependency unavailable: {exc}") from exc
+    level, name, devices = validate_raid_spec(data)
+    if not MOUNT_ROOT.is_dir() or not os.access(MOUNT_ROOT, os.W_OK):
+        raise AgentError(503, "Dedicated mount root is not writable")
+    if not FSTAB.is_file() or not os.access(FSTAB, os.W_OK):
+        raise AgentError(503, "System fstab is not writable")
+    required_tools = (MDADM, UDEVADM, MKFS_EXT4, BLKID, SYSTEMD_ESCAPE, SYSTEMCTL)
+    if any(not os.path.isfile(tool) or not os.access(tool, os.X_OK) for tool in required_tools):
+        raise AgentError(503, "RAID tools are unavailable; install mdadm and standard disk utilities")
+    phrase = f"CREATE RAID{level[-1]} {name}"
+    if data.get("confirm") != phrase:
+        raise AgentError(400, f"Confirmation must exactly match: {phrase}")
+
+    # This must happen before wipefs/sgdisk: loading or validating the kernel
+    # RAID personality is a non-destructive preflight.
+    ensure_raid_kernel_support(level)
+
+    array_path = f"/dev/md/{name}"
+    if os.path.exists(array_path):
+        raise AgentError(409, "The requested RAID device path already exists")
+    if MDADM_CONF.is_symlink():
+        raise AgentError(503, "mdadm configuration must not be a symbolic link")
+    if MDADM_CONF.exists():
+        for line in MDADM_CONF.read_text(encoding="utf-8").splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[0] == "ARRAY" and fields[1] == array_path:
+                raise AgentError(409, "An array with this name is already registered in mdadm.conf")
+    paths = [device["path"] for device in devices]
+    # Let mdadm allocate its metadata before any separate disk-cleanup command.
+    # In particular, do not wipe partition/filesystem signatures before mdadm
+    # has accepted the selected members and successfully started the array.
+    mdadm_args = build_mdadm_create_args(level, name, paths)
+    command([*mdadm_args, *paths], timeout=300)
+    command([UDEVADM, "settle", "--timeout=30"], timeout=35)
+    if not os.path.exists(array_path) or not stat.S_ISBLK(os.stat(array_path).st_mode):
+        raise AgentError(500, "RAID array was created but its block device did not appear")
+    _write_mdadm_array_config(array_path)
+
+    command([MKFS_EXT4, "-F", "-L", f"SMB-RAID-{name}", array_path], timeout=300)
+    uuid = command([BLKID, "-s", "UUID", "-o", "value", array_path], timeout=10)
+    if not UUID_RE.fullmatch(uuid):
+        raise AgentError(500, "Unable to verify the new RAID filesystem UUID")
+    target = MOUNT_ROOT / uuid
+    if target.exists() or target.is_symlink():
+        raise AgentError(409, "RAID mount directory already exists")
+    target.mkdir(parents=True, exist_ok=False)
+    entry = f"UUID={uuid} {target} ext4 noauto,nofail,x-systemd.device-timeout=30 0 2"
+    try:
+        with FSTAB.open("a+", encoding="utf-8") as fstab:
+            fcntl.flock(fstab.fileno(), fcntl.LOCK_EX)
+            fstab.seek(0)
+            existing = fstab.read()
+            if f"UUID={uuid}" in existing or str(target) in existing:
+                raise AgentError(409, "An fstab entry for this RAID filesystem already exists")
+            fstab.seek(0, os.SEEK_END)
+            if existing and not existing.endswith("\n"):
+                fstab.write("\n")
+            fstab.write(entry + "\n")
+            fstab.flush()
+            os.fsync(fstab.fileno())
+        unit_name = command([SYSTEMD_ESCAPE, "--path", "--suffix=mount", str(target)], timeout=10)
+        command([SYSTEMCTL, "daemon-reload"], timeout=30)
+        command([SYSTEMCTL, "start", unit_name], timeout=120)
+    except Exception:
+        try:
+            current = FSTAB.read_text(encoding="utf-8")
+            FSTAB.write_text("\n".join(line for line in current.splitlines() if line != entry) + "\n", encoding="utf-8")
+            command([SYSTEMCTL, "daemon-reload"], timeout=30)
+        except Exception:
+            pass
+        try:
+            target.rmdir()
+        except OSError:
+            pass
+        raise
+
+    return {
+        "ok": True,
+        "device": array_path,
+        "serial": None,
+        "size": (min if level == "raid1" else sum)(int(item.get("size") or 0) for item in devices),
+        "raid_level": level,
+        "name": f"RAID {level[-1]} — {name}",
+        "members": paths,
+        "filesystem": "ext4",
+        "uuid": uuid,
+        "mountpoint": str(target),
+        "message": f"RAID {level[-1]} array created and mounted",
+    }
 
 def mount_existing_disk(data):
     partition_path = data.get("partition")
@@ -704,7 +968,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(503, {"error": "inventory_failed", "message": str(exc)})
 
     def do_POST(self):
-        if self.path not in {"/v1/disks/prepare", "/v1/disks/reformat", "/v1/disks/mount-existing", "/v1/disks/unmount"}:
+        if self.path not in {"/v1/disks/prepare", "/v1/disks/reformat", "/v1/disks/mount-existing", "/v1/disks/unmount", "/v1/raid/create"}:
             self.send_error(404)
             return
         try:
@@ -719,7 +983,7 @@ class Handler(BaseHTTPRequestHandler):
                     fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError as exc:
                     raise AgentError(409, "Another disk operation is already running") from exc
-                operation = {"/v1/disks/reformat": reformat_disk, "/v1/disks/mount-existing": mount_existing_disk, "/v1/disks/unmount": unmount_existing_disk}.get(self.path, prepare_disk)
+                operation = {"/v1/disks/reformat": reformat_disk, "/v1/disks/mount-existing": mount_existing_disk, "/v1/disks/unmount": unmount_existing_disk, "/v1/raid/create": create_raid_array}.get(self.path, prepare_disk)
                 self.send_json(200, operation(data))
         except AgentError as exc:
             self.send_json(exc.status, {"error": "disk_operation_failed", "message": str(exc)})
@@ -765,8 +1029,96 @@ def restore_managed_mounts():
             print(f"Managed disk {uuid} was not mounted: {exc}", flush=True)
 
 
+def _has_active_apt_sources():
+    if APT_SOURCES_LIST.is_file() and not APT_SOURCES_LIST.is_symlink():
+        for line in APT_SOURCES_LIST.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith(("deb ", "deb-src ")):
+                return True
+    if APT_SOURCES_DIR.is_dir():
+        for source_file in sorted((*APT_SOURCES_DIR.glob("*.list"), *APT_SOURCES_DIR.glob("*.sources"))):
+            if source_file.is_symlink() or not source_file.is_file():
+                continue
+            content = source_file.read_text(encoding="utf-8")
+            if source_file.suffix == ".list":
+                if any(line.strip().startswith(("deb ", "deb-src ")) for line in content.splitlines()):
+                    return True
+            elif re.search(r"(?m)^Types:\s*(?:[^#\n]*\bdeb\b)", content):
+                return True
+    return False
+
+
+def ensure_debian_apt_sources():
+    """Add official Debian sources only when the installed system has none."""
+    if _has_active_apt_sources():
+        return False
+    if OS_RELEASE.is_symlink() or not OS_RELEASE.is_file():
+        raise RuntimeError("Cannot configure Debian repositories: /etc/os-release is unavailable")
+    values = {}
+    for line in OS_RELEASE.read_text(encoding="utf-8").splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            values[key] = value.strip().strip('"').strip("'")
+    codename = values.get("VERSION_CODENAME", "")
+    if values.get("ID") != "debian" or not re.fullmatch(r"[a-z]+", codename):
+        raise RuntimeError(f"Automatic repository setup requires Debian VERSION_CODENAME (ID={values.get('ID')!r}, codename={codename!r})")
+    APT_SOURCES_DIR.mkdir(parents=True, exist_ok=True)
+    source_file = APT_SOURCES_DIR / "smbkdv-debian.sources"
+    if source_file.exists() or source_file.is_symlink():
+        raise RuntimeError("Refusing to overwrite existing SMBKDV Debian source configuration")
+    content = (
+        "Types: deb\n"
+        "URIs: http://deb.debian.org/debian\n"
+        f"Suites: {codename} {codename}-updates\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\n"
+        "Types: deb\n"
+        "URIs: http://security.debian.org/debian-security\n"
+        f"Suites: {codename}-security\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n"
+    )
+    fd = os.open(source_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as output:
+        output.write(content)
+        output.flush()
+        os.fsync(output.fileno())
+    return True
+
+
+def ensure_mdadm_available():
+    if os.path.isfile(MDADM) and os.access(MDADM, os.X_OK):
+        return
+    if not os.path.isfile(SYSTEMD_RUN) or not os.path.isfile(APT_GET):
+        raise RuntimeError("mdadm is missing and the isolated package installer is unavailable")
+
+    ensure_debian_apt_sources()
+
+    def run_apt(suffix, arguments):
+        unit = f"smbkdv-raid-dependency-{suffix}-{os.getpid()}"
+        result = subprocess.run(
+            [SYSTEMD_RUN, "--wait", "--pipe", "--collect",
+             f"--unit={unit}", "--property=TimeoutStartSec=20min",
+             "--setenv=DEBIAN_FRONTEND=noninteractive",
+             APT_GET, *arguments],
+            capture_output=True, text=True, timeout=1200, check=False,
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "apt-get failed").strip()
+            raise RuntimeError("Unable to install mdadm through the system package manager: " + detail[-1000:])
+
+    run_apt("update", ["-o", "APT::Get::Lock-Timeout=600", "update"])
+    run_apt("install", ["-o", "APT::Get::Lock-Timeout=600",
+                        "install", "-y", "--no-install-recommends", "mdadm"])
+    if not os.path.isfile(MDADM) or not os.access(MDADM, os.X_OK):
+        raise RuntimeError("mdadm package installation completed without the mdadm executable")
+
+
 def main():
     os.makedirs(SOCKET_DIR, mode=0o750, exist_ok=True)
+    try:
+        ensure_mdadm_available()
+    except RuntimeError as exc:
+        print(f"RAID dependency unavailable; disk agent will remain online: {exc}", flush=True)
     restore_managed_mounts()
     try:
         if not stat.S_ISSOCK(os.stat(SOCKET_PATH).st_mode):

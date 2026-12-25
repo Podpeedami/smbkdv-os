@@ -116,6 +116,21 @@ def add_file(archive, source, name):
         archive.addfile(info, stream)
 
 
+def disk_agent_payload_entries():
+    """Files safe to include when bootstrapping from older OTA helpers.
+
+    The systemd unit is intentionally omitted: pre-0.1.21 helpers reject
+    that archive path before they can install the helper containing its
+    allowlist entry. The unit is already installed on supported NAS systems.
+    """
+    return (
+        (
+            ROOT / "vendor/smb-manager/disk-agent/agent.py",
+            "disk-agent/agent.py",
+        ),
+    )
+
+
 def build_release(version, private_key, public_key, output_dir):
     if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
         raise ValueError("Version must use the exact X.Y.Z format")
@@ -159,12 +174,18 @@ def build_release(version, private_key, public_key, output_dir):
         required = [
             dashboard / "server.py",
             dashboard / "index.html",
+            ROOT / "vendor/smb-manager/backend/app/main.py",
             ROOT / "vendor/smb-manager/disk-agent/agent.py",
             ROOT / "network-agent/agent.py",
             ROOT / "network-config-agent/agent.py",
             ROOT / "network-config-agent/config.py",
             ROOT / "network-config-agent/transaction.py",
             ROOT / "network-config-agent/rollback.py",
+            ROOT / "updater/__init__.py",
+            ROOT / "updater/updater.py",
+            ROOT / "updater/apply.py",
+            ROOT / "updater/daemon.py",
+            ROOT / "updater/self_update_helper.py",
         ]
         if not all(path.is_file() for path in required):
             raise ValueError("One or more required OTA source files are missing")
@@ -177,6 +198,11 @@ def build_release(version, private_key, public_key, output_dir):
         with tarfile.open(archive_path, "w:gz") as archive:
             add_file(archive, dashboard / "server.py", "dashboard/server.py")
             add_file(archive, dashboard / "index.html", "dashboard/index.html")
+            add_file(
+                archive,
+                ROOT / "vendor/smb-manager/backend/app/main.py",
+                "smb-manager/backend/app/main.py",
+            )
 
             for source in sorted(assets.iterdir()):
                 if source.is_file() and not source.is_symlink():
@@ -186,16 +212,16 @@ def build_release(version, private_key, public_key, output_dir):
                         f"dashboard/smb-manager-ui/assets/{source.name}",
                     )
 
-            add_file(
-                archive,
-                ROOT / "vendor/smb-manager/disk-agent/agent.py",
-                "disk-agent/agent.py",
-            )
+            for source, archive_name in disk_agent_payload_entries():
+                add_file(archive, source, archive_name)
             add_file(
                 archive,
                 ROOT / "network-agent/agent.py",
                 "network-agent/agent.py",
             )
+
+            for name in ("__init__.py", "updater.py", "apply.py", "daemon.py", "self_update_helper.py"):
+                add_file(archive, ROOT / "updater" / name, f"updater/{name}")
 
             for name in ("agent.py", "config.py", "transaction.py", "rollback.py"):
                 add_file(
@@ -213,9 +239,11 @@ def build_release(version, private_key, public_key, output_dir):
         },
         "components": [
             "dashboard",
+            "smb-manager",
             "disk-agent",
             "network-agent",
             "network-config-agent",
+            "updater",
         ],
     }
 

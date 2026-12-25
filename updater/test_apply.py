@@ -78,6 +78,35 @@ class ApplyUpdateTests(unittest.TestCase):
         )
         self.assertEqual(self.old_file.read_text(), "NEW VERSION")
 
+    def test_updater_module_is_installed_without_restarting_its_own_service(self):
+        source = self.staging / "updater/daemon.py"
+        source.parent.mkdir(parents=True)
+        source.write_text("NEW UPDATER", encoding="utf-8")
+
+        installed = self.root / "opt/smbkdv-updater/updater/daemon.py"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("OLD UPDATER", encoding="utf-8")
+
+        restarted = []
+        services = apply_update(
+            self.staging,
+            self.root,
+            self.backup,
+            restart_services=lambda items: restarted.extend(items),
+            health_check=lambda: True,
+        )
+
+        self.assertEqual(installed.read_text(encoding="utf-8"), "NEW UPDATER")
+        self.assertEqual(services, ["smbkdv-dashboard.service"])
+        self.assertEqual(restarted, ["smbkdv-dashboard.service"])
+        self.assertNotIn("smbkdv-updater.service", services)
+        self.assertEqual(
+            (self.backup / "opt/smbkdv-updater/updater/daemon.py").read_text(
+                encoding="utf-8"
+            ),
+            "OLD UPDATER",
+        )
+
     def test_rejects_unapproved_file(self):
         forbidden = self.staging / "etc/sudoers"
         forbidden.parent.mkdir()
@@ -204,5 +233,79 @@ class ApplyUpdateTests(unittest.TestCase):
         self.assertEqual(installed.read_text(), "console.log('new')")
 
 
+
+    def test_smb_manager_backend_is_installed_and_restarted(self):
+        backend = self.staging / "smb-manager/backend/app/main.py"
+        backend.parent.mkdir(parents=True)
+        backend.write_text("NEW SMB BACKEND", encoding="utf-8")
+
+        installed = self.root / "opt/smb-manager/backend/app/main.py"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("OLD SMB BACKEND", encoding="utf-8")
+
+        restarted = []
+        result = apply_update(
+            self.staging,
+            self.root,
+            self.backup,
+            restart_services=lambda services: restarted.extend(services),
+            health_check=lambda: True,
+        )
+
+        self.assertEqual(installed.read_text(), "NEW SMB BACKEND")
+        self.assertEqual(
+            (self.backup / "opt/smb-manager/backend/app/main.py").read_text(),
+            "OLD SMB BACKEND",
+        )
+        self.assertIn("smb-manager.service", result)
+        self.assertIn("smb-manager.service", restarted)
+
+
+    def test_disk_agent_systemd_unit_is_installed_backed_up_and_restarted(self):
+        unit = self.staging / "disk-agent/smb-disk-agent.service"
+        unit.parent.mkdir(parents=True)
+        unit.write_text(
+            "[Service]\nRuntimeDirectory=smb-disk-agent mdadm\n"
+            "CapabilityBoundingSet=CAP_SYS_ADMIN CAP_MKNOD\n",
+            encoding="utf-8",
+        )
+
+        installed = self.root / "etc/systemd/system/smb-disk-agent.service"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("[Service]\nOLD UNIT\n", encoding="utf-8")
+
+        restarted = []
+        services = apply_update(
+            self.staging, self.root, self.backup,
+            restart_services=lambda items: restarted.extend(items),
+            health_check=lambda: True,
+        )
+
+        self.assertIn("RuntimeDirectory=smb-disk-agent mdadm", installed.read_text())
+        self.assertIn("CAP_MKNOD", installed.read_text())
+        self.assertEqual(
+            (self.backup / "etc/systemd/system/smb-disk-agent.service").read_text(),
+            "[Service]\nOLD UNIT\n",
+        )
+        self.assertIn("smb-disk-agent.service", services)
+        self.assertIn("smb-disk-agent.service", restarted)
+
+    def test_disk_agent_unit_is_rolled_back_when_health_check_fails(self):
+        unit = self.staging / "disk-agent/smb-disk-agent.service"
+        unit.parent.mkdir(parents=True)
+        unit.write_text("[Service]\nNEW UNIT\n", encoding="utf-8")
+
+        installed = self.root / "etc/systemd/system/smb-disk-agent.service"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("[Service]\nOLD UNIT\n", encoding="utf-8")
+
+        with self.assertRaises(ApplyError):
+            apply_update(
+                self.staging, self.root, self.backup,
+                restart_services=lambda items: None,
+                health_check=lambda: False,
+            )
+
+        self.assertEqual(installed.read_text(), "[Service]\nOLD UNIT\n")
 if __name__ == "__main__":
     unittest.main()

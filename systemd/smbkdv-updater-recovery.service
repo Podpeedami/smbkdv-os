@@ -1,0 +1,36 @@
+[Unit]
+Description=Recover interrupted SMBKDV OTA transactions
+DefaultDependencies=no
+After=local-fs.target
+Before=smbkdv-updater.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10min
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /usr/libexec/smbkdv-updater-helper recover
+RemainAfterExit=yes
+UMask=0077
+StateDirectory=smbkdv-updater
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/smbkdv-updater /opt/smbkdv-updater /opt/smbkdv-dashboard /opt/smb-manager /opt/smb-disk-agent /opt/smb-network-agent /opt/smb-network-config-agent /etc/smbkdv
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=~@mount @raw-io
+
+[Install]
+WantedBy=multi-user.target

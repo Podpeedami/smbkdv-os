@@ -45,6 +45,59 @@ def _copy_tree(source: Path, destination: Path) -> None:
 
 
 
+def _ensure_debian_apt_sources(root: Path) -> bool:
+    """Seed official Debian repositories in the installed target when none exist."""
+    apt_dir = root / "etc/apt"
+    sources_list = apt_dir / "sources.list"
+    sources_dir = apt_dir / "sources.list.d"
+    if sources_list.is_file() and not sources_list.is_symlink():
+        if any(line.strip().startswith(("deb ", "deb-src "))
+               for line in sources_list.read_text(encoding="utf-8").splitlines()):
+            return False
+    if sources_dir.is_dir():
+        for source_file in sorted((*sources_dir.glob("*.list"), *sources_dir.glob("*.sources"))):
+            if source_file.is_symlink() or not source_file.is_file():
+                continue
+            content = source_file.read_text(encoding="utf-8")
+            if source_file.suffix == ".list":
+                active = any(line.strip().startswith(("deb ", "deb-src "))
+                             for line in content.splitlines())
+            else:
+                active = bool(re.search(r"(?m)^Types:\s*(?:[^#\n]*\bdeb\b)", content))
+            if active:
+                return False
+    os_release = root / "etc/os-release"
+    if os_release.is_symlink() or not os_release.is_file():
+        raise RuntimeError("Cannot configure Debian repositories: target /etc/os-release is unavailable")
+    values = {}
+    for line in os_release.read_text(encoding="utf-8").splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            values[key] = value.strip().strip('"').strip("'")
+    codename = values.get("VERSION_CODENAME", "")
+    if values.get("ID") != "debian" or not re.fullmatch(r"[a-z]+", codename):
+        raise RuntimeError("Automatic repository setup is supported only on Debian releases with VERSION_CODENAME")
+    sources_dir.mkdir(parents=True, exist_ok=True)
+    source_file = sources_dir / "smbkdv-debian.sources"
+    if source_file.exists() or source_file.is_symlink():
+        raise RuntimeError("Refusing to overwrite existing SMBKDV Debian source configuration")
+    source_file.write_text(
+        "Types: deb\n"
+        "URIs: http://deb.debian.org/debian\n"
+        f"Suites: {codename} {codename}-updates\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\n"
+        "Types: deb\n"
+        "URIs: http://security.debian.org/debian-security\n"
+        f"Suites: {codename}-security\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n",
+        encoding="utf-8",
+    )
+    os.chmod(source_file, 0o644)
+    return True
+
+
 def _replace_source_once(source: str, old: str, new: str, label: str) -> str:
     count = source.count(old)
     if count != 1:
@@ -234,6 +287,9 @@ def install_native_stack(
     dashboard_unit = provisioning / "smbkdv-dashboard.service"
     updater_source = provisioning / "updater"
     updater_unit = provisioning / "smbkdv-updater.service"
+    updater_helper = updater_source / "self_update_helper.py"
+    updater_recovery_unit = provisioning / "smbkdv-updater-recovery.service"
+    updater_self_update_unit = provisioning / "smbkdv-updater-self-update.service"
     updater_files = ("__init__.py", "updater.py", "apply.py", "daemon.py")
     ota_public_key = provisioning / "ota-public.pem"
     version_source = provisioning / "version"
@@ -254,6 +310,9 @@ def install_native_stack(
     if (not archive.is_file() or not frontend_archive.is_file()
             or not web_source.joinpath("server.py").is_file() or not dashboard_unit.is_file()
             or not updater_unit.is_file()
+            or not updater_recovery_unit.is_file()
+            or not updater_self_update_unit.is_file()
+            or not updater_helper.is_file()
             or not updater_source.is_dir()
             or not all((updater_source / name).is_file() for name in updater_files)
             or not network_agent_source.is_file() or not network_agent_unit.is_file()
@@ -279,23 +338,22 @@ def install_native_stack(
 
     if ota_public_key.is_symlink():
         raise RuntimeError("OTA public key must not be a symbolic link")
-    if ota_public_key.exists():
-        if not ota_public_key.is_file():
-            raise RuntimeError("OTA public key must be a regular file")
-        try:
-            key_check = subprocess.run(
-                ["openssl", "pkey", "-pubin", "-in", str(ota_public_key),
-                 "-text_pub", "-noout"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise RuntimeError("Unable to validate OTA public key") from exc
-        if key_check.returncode != 0 or "ED25519 Public-Key:" not in key_check.stdout:
-            raise RuntimeError("OTA public key must be a valid Ed25519 PEM public key")
+    if not ota_public_key.is_file():
+        raise RuntimeError("OTA public key is required and must be a regular file")
+    try:
+        key_check = subprocess.run(
+            ["openssl", "pkey", "-pubin", "-in", str(ota_public_key),
+             "-text_pub", "-noout"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError("Unable to validate OTA public key") from exc
+    if key_check.returncode != 0 or "ED25519 Public-Key:" not in key_check.stdout:
+        raise RuntimeError("OTA public key must be a valid Ed25519 PEM public key")
 
     report(42, "Установка пакетов Samba и Python")
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
@@ -315,6 +373,7 @@ def install_native_stack(
         "samba-common-bin", "smbclient", "util-linux", "openssl",
         "libcrypt1", "nano",
     ], env=env)
+    _ensure_debian_apt_sources(root)
 
     report(52, "Подготовка исходников SMB Manager")
     with tempfile.TemporaryDirectory(prefix="smbkdv-native-") as temp_name:
@@ -428,17 +487,23 @@ def install_native_stack(
         shutil.copy2(updater_source / name, updater_target / name)
         (updater_target / name).chmod(0o644)
     shutil.copy2(updater_unit, root / "etc/systemd/system/smbkdv-updater.service")
+    systemd_target = root / "etc/systemd/system"
+    shutil.copy2(updater_recovery_unit, systemd_target / "smbkdv-updater-recovery.service")
+    shutil.copy2(updater_self_update_unit, systemd_target / "smbkdv-updater-self-update.service")
+    helper_target = root / "usr/libexec/smbkdv-updater-helper"
+    helper_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(updater_helper, helper_target)
+    helper_target.chmod(0o755)
 
     version_target = root / "etc/smbkdv/version"
     version_target.parent.mkdir(parents=True, exist_ok=True)
     version_target.write_text(version_text + "\n", encoding="utf-8")
     version_target.chmod(0o644)
 
-    if ota_public_key.is_file():
-        ota_key_target = root / "etc/smbkdv/ota-public.pem"
-        ota_key_target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ota_public_key, ota_key_target)
-        ota_key_target.chmod(0o644)
+    ota_key_target = root / "etc/smbkdv/ota-public.pem"
+    ota_key_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ota_public_key, ota_key_target)
+    ota_key_target.chmod(0o644)
 
     # Allow SSH password login for the installer-created user, never root.
     ssh_config = root / "etc/ssh/sshd_config.d/20-smbkdv-password-auth.conf"
@@ -455,8 +520,8 @@ def install_native_stack(
                "ssh.service", "systemd-networkd.service", "systemd-resolved.service",
                "smb-disk-mount-root.service", "smb-disk-agent.service",
                "smb-manager-prepare.service", "smbd.service", "nmbd.service",
-               "smb-manager.service", "smbkdv-updater.service",
-               "smbkdv-dashboard.service",
+               "smb-manager.service", "smbkdv-updater-recovery.service",
+               "smbkdv-updater.service", "smbkdv-dashboard.service",
                "smb-network-agent.service",
                "smb-network-config-agent.service",
                "smb-network-config-rollback.timer"])

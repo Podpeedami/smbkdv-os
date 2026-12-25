@@ -1,0 +1,67 @@
+name: SMBKDV updater safety tests
+
+on:
+  push:
+    branches:
+      - feat/smb-user-password-confirmation
+      - feature/raid0-raid1-ota
+    paths:
+      - "updater/**"
+      - "vendor/smb-manager/**"
+      - "installer/backend/native_provision.py"
+      - "installer/backend/test_native_provision.py"
+      - "installer/build-live-iso.sh"
+      - "systemd/smbkdv-updater*.service"
+      - ".github/workflows/updater-tests.yml"
+  pull_request:
+    branches:
+      - feat/smb-user-password-confirmation
+      - feature/raid0-raid1-ota
+    paths:
+      - "updater/**"
+      - "vendor/smb-manager/**"
+      - "installer/backend/native_provision.py"
+      - "installer/backend/test_native_provision.py"
+      - "installer/build-live-iso.sh"
+      - "systemd/smbkdv-updater*.service"
+      - ".github/workflows/updater-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  updater-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile updater modules
+        run: python3 -m py_compile updater/*.py
+      - name: Run updater security and transaction tests
+        run: |
+          python3 -m unittest \
+            updater.test_apply \
+            updater.test_apply_security \
+            updater.test_build_release \
+            updater.test_daemon \
+            updater.test_self_update_helper \
+            updater.test_updater \
+            updater.test_recovery_service -v
+      - name: Run native provisioning and installer tests
+        env:
+          PYTHONPATH: installer/backend
+        run: |
+          python3 -m unittest test_native_provision test_install_plan test_debian_bootstrap -v
+      - name: Run host disk-agent tests
+        working-directory: vendor/smb-manager/disk-agent
+        run: |
+          python3 -m py_compile agent.py test_agent.py
+          python3 -m unittest test_agent -v
+      - name: Compile SMB Manager backend
+        run: python3 -m py_compile vendor/smb-manager/backend/app/main.py
+      - name: Build SMB Manager frontend
+        working-directory: vendor/smb-manager/frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Validate ISO build script
+        run: bash -n installer/build-live-iso.sh

@@ -18,12 +18,18 @@ class ApplyError(Exception):
 EXACT_FILES = {
     "dashboard/server.py": "opt/smbkdv-dashboard/server.py",
     "dashboard/index.html": "opt/smbkdv-dashboard/index.html",
+    "smb-manager/backend/app/main.py": "opt/smb-manager/backend/app/main.py",
     "disk-agent/agent.py": "opt/smb-disk-agent/agent.py",
+    "disk-agent/smb-disk-agent.service": "etc/systemd/system/smb-disk-agent.service",
     "network-agent/agent.py": "opt/smb-network-agent/agent.py",
     "network-config-agent/agent.py": "opt/smb-network-config-agent/agent.py",
     "network-config-agent/config.py": "opt/smb-network-config-agent/config.py",
     "network-config-agent/transaction.py": "opt/smb-network-config-agent/transaction.py",
     "network-config-agent/rollback.py": "opt/smb-network-config-agent/rollback.py",
+    "updater/__init__.py": "opt/smbkdv-updater/updater/__init__.py",
+    "updater/updater.py": "opt/smbkdv-updater/updater/updater.py",
+    "updater/apply.py": "opt/smbkdv-updater/updater/apply.py",
+    "updater/daemon.py": "opt/smbkdv-updater/updater/daemon.py",
 }
 
 ASSET_PREFIX = "dashboard/smb-manager-ui/assets/"
@@ -31,6 +37,7 @@ ASSET_DESTINATION = "opt/smbkdv-dashboard/smb-manager-ui/assets/"
 
 SERVICE_BY_PREFIX = (
     ("dashboard/", "smbkdv-dashboard.service"),
+    ("smb-manager/", "smb-manager.service"),
     ("disk-agent/", "smb-disk-agent.service"),
     ("network-agent/", "smb-network-agent.service"),
     ("network-config-agent/", "smb-network-config-agent.service"),
@@ -167,8 +174,10 @@ def apply_update(
     if backup_inside_root:
         managed_directories = (
             "opt/smbkdv-dashboard",
+            "opt/smb-manager",
             "opt/smb-disk-agent",
             "opt/smb-network-agent",
+            "etc/systemd/system",
             "opt/smb-network-config-agent",
         )
         for relative in managed_directories:

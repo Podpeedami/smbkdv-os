@@ -1348,3 +1348,75 @@ class SelfUpdateHandoffTests(unittest.TestCase):
                 if call.kwargs.get("status") in {"succeeded", "failed"}
             ]
             self.assertEqual(terminal_states, [])
+
+class SelfUpdateRecoveryPreflightTests(unittest.TestCase):
+    def test_recovers_previous_transaction_before_new_handoff(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            helper = base / "smbkdv-updater-helper"
+            helper.write_text("#!/usr/bin/python3\\n")
+            request = base / "self-update-request.json"
+            completed = daemon.subprocess.CompletedProcess(
+                args=[str(helper), "recover"],
+                returncode=0,
+                stdout="committed\\n",
+                stderr="",
+            )
+
+            with patch(
+                "updater.daemon.subprocess.run",
+                return_value=completed,
+            ) as run:
+                daemon._recover_previous_self_update(helper, request)
+
+            run.assert_called_once_with(
+                [str(helper), "recover"],
+                stdout=daemon.subprocess.PIPE,
+                stderr=daemon.subprocess.PIPE,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertFalse(request.exists())
+
+    def test_refuses_pending_request_without_running_recovery(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            helper = base / "smbkdv-updater-helper"
+            helper.write_text("#!/usr/bin/python3\\n")
+            request = base / "self-update-request.json"
+            request.write_text("{}\\n")
+
+            with patch("updater.daemon.subprocess.run") as run:
+                with self.assertRaisesRegex(
+                    daemon.UpdateError, "request is still pending"
+                ):
+                    daemon._recover_previous_self_update(helper, request)
+
+            run.assert_not_called()
+            self.assertTrue(request.is_file())
+
+    def test_recovery_failure_blocks_new_handoff(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            helper = base / "smbkdv-updater-helper"
+            helper.write_text("#!/usr/bin/python3\\n")
+            request = base / "self-update-request.json"
+            failed = daemon.subprocess.CompletedProcess(
+                args=[str(helper), "recover"],
+                returncode=1,
+                stdout="",
+                stderr="transaction journal is invalid",
+            )
+
+            with patch(
+                "updater.daemon.subprocess.run",
+                return_value=failed,
+            ):
+                with self.assertRaisesRegex(
+                    daemon.UpdateError, "transaction journal is invalid"
+                ):
+                    daemon._recover_previous_self_update(helper, request)
+
+            self.assertFalse(request.exists())
+

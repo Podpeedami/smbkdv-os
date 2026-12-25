@@ -237,5 +237,18 @@ class RaidServiceSandboxTests(unittest.TestCase):
         self.assertRegex(unit, r"(?m)^ReadWritePaths=.*(?:^|\s)/run/mdadm(?:\s|$)")
 
 
+
+
+class RaidCreationOrderingTests(unittest.TestCase):
+    def test_raid_creation_does_not_pre_wipe_members_before_mdadm(self):
+        import inspect
+
+        source = inspect.getsource(agent.create_raid_array)
+        self.assertNotIn("WIPEFS", source)
+        self.assertNotIn("SGDISK", source)
+        self.assertIn("build_mdadm_create_args(level, name, paths)", source)
+        self.assertIn("command([*mdadm_args, *paths], timeout=300)", source)
+
+
 if __name__ == "__main__":
     unittest.main()

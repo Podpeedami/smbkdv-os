@@ -33,6 +33,7 @@ EXACT = {
     "updater/updater.py": "opt/smbkdv-updater/updater/updater.py",
     "updater/apply.py": "opt/smbkdv-updater/updater/apply.py",
     "updater/daemon.py": "opt/smbkdv-updater/updater/daemon.py",
+    "updater/self_update_helper.py": "usr/libexec/smbkdv-updater-helper",
 }
 ASSET_PREFIX = "dashboard/smb-manager-ui/assets/"
 ASSET_DEST = "opt/smbkdv-dashboard/smb-manager-ui/assets/"
@@ -207,7 +208,7 @@ def write_metadata(path: Path, data: dict) -> None:
     atomic_json(path, data)
 
 
-def recover() -> str:
+def recover(*, restart_services: bool = False) -> str:
     if not JOURNAL.exists() and not JOURNAL.is_symlink():
         backup_root = TXN_DIR / "backup"
         if backup_root.is_symlink():
@@ -325,9 +326,10 @@ def recover() -> str:
         temp.unlink(missing_ok=True)
     else:
         VERSION_FILE.unlink(missing_ok=True)
-    ordinary_restored = sorted(restored - {"smbkdv-updater.service"})
-    if ordinary_restored:
-        restart(ordinary_restored)
+    if restart_services:
+        ordinary_restored = sorted(restored - {"smbkdv-updater.service"})
+        if ordinary_restored:
+            restart(ordinary_restored)
     plan_id = data.get("plan_id")
     job_id = data.get("job_id")
     if isinstance(plan_id, str) and re.fullmatch(r"[0-9a-f]{32}", plan_id):
@@ -348,7 +350,7 @@ def recover() -> str:
                 "finished_at": int(time.time()), "updated_at": int(time.time()),
             })
             write_metadata(job_path, job)
-    if "smbkdv-updater.service" in restored:
+    if restart_services and "smbkdv-updater.service" in restored:
         restart(["smbkdv-updater.service"])
     data["phase"] = "rolled_back"
     atomic_json(JOURNAL, data)
@@ -470,7 +472,7 @@ def install(plan_id: str, job_id: str, version: str) -> None:
         recover()
     except Exception:
         if JOURNAL.exists():
-            recover()
+            recover(restart_services=True)
         raise
 
 

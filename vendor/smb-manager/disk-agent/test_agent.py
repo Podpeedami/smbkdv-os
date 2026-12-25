@@ -31,7 +31,7 @@ class AptSourceBootstrapTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_creates_official_trixie_sources_when_none_exist(self):
-        self.os_release.write_text('ID=debian\\nVERSION_CODENAME=trixie\\n')
+        self.os_release.write_text("ID=debian" + chr(10) + "VERSION_CODENAME=trixie" + chr(10))
         self.assertTrue(agent.ensure_debian_apt_sources())
         content = self.sources_file.read_text()
         self.assertIn("Suites: trixie trixie-updates", content)
@@ -40,12 +40,12 @@ class AptSourceBootstrapTests(unittest.TestCase):
         self.assertEqual(self.sources_file.stat().st_mode & 0o777, 0o644)
 
     def test_does_not_replace_existing_active_sources(self):
-        self.sources_list.write_text("deb https://mirror.example/debian trixie main\\n")
+        self.sources_list.write_text("deb https://mirror.example/debian trixie main" + chr(10))
         self.assertFalse(agent.ensure_debian_apt_sources())
         self.assertFalse(self.sources_file.exists())
 
     def test_rejects_non_debian_target(self):
-        self.os_release.write_text('ID=ubuntu\\nVERSION_CODENAME=noble\\n')
+        self.os_release.write_text("ID=ubuntu" + chr(10) + "VERSION_CODENAME=noble" + chr(10))
         with self.assertRaises(RuntimeError):
             agent.ensure_debian_apt_sources()
 

@@ -3,19 +3,16 @@ name: Disk agent tests
 on:
   push:
     paths:
-      - "vendor/smb-manager/disk-agent/**"
-      - "vendor/smb-manager/.github/workflows/disk-agent-tests.yml"
+      - "disk-agent/**"
+      - ".github/workflows/disk-agent-tests.yml"
   pull_request:
     paths:
-      - "vendor/smb-manager/disk-agent/**"
-      - "vendor/smb-manager/.github/workflows/disk-agent-tests.yml"
+      - "disk-agent/**"
+      - ".github/workflows/disk-agent-tests.yml"
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: vendor/smb-manager
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

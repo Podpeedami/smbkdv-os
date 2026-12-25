@@ -20,6 +20,13 @@ class UpdaterRecoveryUnitTests(unittest.TestCase):
         )
         self.assertIn("Before=smbkdv-updater.service", source)
 
+    def test_updater_and_dashboard_have_no_circular_startup_ordering(self):
+        root = Path(__file__).parents[1] / "systemd"
+        updater = (root / "smbkdv-updater.service").read_text(encoding="utf-8")
+        dashboard = (root / "smbkdv-dashboard.service").read_text(encoding="utf-8")
+        self.assertNotIn("Before=smbkdv-dashboard.service", updater)
+        self.assertNotIn("smbkdv-updater.service", dashboard.split("[Service]", 1)[0])
+
 
 if __name__ == "__main__":
     unittest.main()

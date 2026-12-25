@@ -17,6 +17,10 @@ class SelfUpdateHelperTests(unittest.TestCase):
             HELPER.safe_destination("updater/daemon.py"),
             "opt/smbkdv-updater/updater/daemon.py",
         )
+        self.assertEqual(
+            HELPER.safe_destination("updater/self_update_helper.py"),
+            "usr/libexec/smbkdv-updater-helper",
+        )
 
     def test_dashboard_assets_are_confined_to_asset_directory(self):
         self.assertEqual(
@@ -56,13 +60,17 @@ class SelfUpdateHelperTests(unittest.TestCase):
             txn = state / "self-update"
             backup = txn / "backup"
             destination = root / "opt/smbkdv-updater/updater/daemon.py"
+            dashboard_destination = root / "opt/smbkdv-dashboard/server.py"
             version_file = root / "etc/smbkdv/version"
             destination.parent.mkdir(parents=True)
+            dashboard_destination.parent.mkdir(parents=True)
             version_file.parent.mkdir(parents=True)
             backup.mkdir(parents=True)
             destination.write_text("new daemon")
+            dashboard_destination.write_text("new dashboard")
             version_file.write_text("0.2.0\n")
             (backup / "000000.bak").write_text("old daemon")
+            (backup / "000001.bak").write_text("old dashboard")
             plan_id = "a" * 32
             job_id = "b" * 32
             (state / plan_id).mkdir(parents=True)
@@ -85,6 +93,10 @@ class SelfUpdateHelperTests(unittest.TestCase):
                     "destination": "opt/smbkdv-updater/updater/daemon.py",
                     "backup": "000000.bak",
                     "existed": True,
+                }, {
+                    "destination": "opt/smbkdv-dashboard/server.py",
+                    "backup": "000001.bak",
+                    "existed": True,
                 }],
                 "services": ["smbkdv-updater.service"],
             }))
@@ -98,6 +110,7 @@ class SelfUpdateHelperTests(unittest.TestCase):
             ):
                 self.assertEqual(HELPER.recover(), "rolled_back")
             self.assertEqual(destination.read_text(), "old daemon")
+            self.assertEqual(dashboard_destination.read_text(), "old dashboard")
             self.assertEqual(version_file.read_text(), "0.1.0\n")
             self.assertEqual(
                 __import__("json").loads((state / plan_id / "plan.json").read_text())["status"],
@@ -107,7 +120,7 @@ class SelfUpdateHelperTests(unittest.TestCase):
                 __import__("json").loads((state / "jobs" / job_id / "job.json").read_text())["status"],
                 "failed",
             )
-            restart.assert_called_once_with(["smbkdv-updater.service"])
+            restart.assert_not_called()
 
     def test_committed_recovery_finalizes_job_and_cleans_backup(self):
         with tempfile.TemporaryDirectory() as temporary:

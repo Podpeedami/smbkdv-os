@@ -347,8 +347,9 @@ createRoot(mountNode).render(<Root />);
             Path(__file__).parents[2] / "systemd" / "smbkdv-dashboard.service"
         ).read_text(encoding="utf-8")
         self.assertNotIn("network-online.target", dashboard_unit)
-        self.assertIn("After=smbkdv-updater.service smb-disk-agent.service smb-manager.service", dashboard_unit)
-        self.assertIn("Wants=smb-manager.service smbkdv-updater.service", dashboard_unit)
+        self.assertIn("After=smb-disk-agent.service smb-manager.service", dashboard_unit)
+        self.assertIn("Wants=smb-manager.service", dashboard_unit)
+        self.assertNotIn("smbkdv-updater.service", dashboard_unit.split("[Service]", 1)[0])
 
 
         ssh_config = self.root / "etc/ssh/sshd_config.d/20-smbkdv-password-auth.conf"

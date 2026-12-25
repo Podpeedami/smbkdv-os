@@ -53,6 +53,9 @@ class NativeProvisionTests(unittest.TestCase):
         self.root = self.base / "target"
         self.root.mkdir()
         (self.root / "etc/systemd/system").mkdir(parents=True)
+        (self.root / "etc/os-release").write_text(
+            'ID=debian\nVERSION_CODENAME=trixie\n', encoding="utf-8"
+        )
         self.provisioning = self.base / "provisioning"
         self.provisioning.mkdir()
         (self.provisioning / "version").write_text("0.1.0\n", encoding="utf-8")

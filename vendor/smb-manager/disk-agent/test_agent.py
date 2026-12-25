@@ -103,10 +103,8 @@ class RaidKernelPreflightTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             mdstat = Path(directory) / "mdstat"
-            mdstat.write_text("Personalities : [raid1]\\nunused devices: <none>\\n")
-            with patch.object(agent.os.path, "isfile", return_value=True), \\
-                 patch.object(agent.os, "access", return_value=True), \\
-                 patch.object(agent, "command") as run:
+            mdstat.write_text("Personalities : [raid1]" + chr(10))
+            with patch.object(agent.os.path, "isfile", return_value=True) as isfile, patch.object(agent.os, "access", return_value=True) as access, patch.object(agent, "command") as run:
                 agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
         run.assert_called_once_with(["/usr/sbin/modprobe", "raid1"], timeout=15)
 
@@ -116,10 +114,8 @@ class RaidKernelPreflightTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             mdstat = Path(directory) / "mdstat"
-            mdstat.write_text("Personalities :\\nunused devices: <none>\\n")
-            with patch.object(agent.os.path, "isfile", return_value=True), \\
-                 patch.object(agent.os, "access", return_value=True), \\
-                 patch.object(agent, "command") as run:
+            mdstat.write_text("Personalities :" + chr(10))
+            with patch.object(agent.os.path, "isfile", return_value=True), patch.object(agent.os, "access", return_value=True), patch.object(agent, "command") as run:
                 with self.assertRaisesRegex(agent.AgentError, "disks were not modified"):
                     agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
         run.assert_called_once_with(["/usr/sbin/modprobe", "raid1"], timeout=15)
@@ -130,10 +126,8 @@ class RaidKernelPreflightTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             mdstat = Path(directory) / "mdstat"
-            mdstat.write_text("Personalities :\\n")
-            with patch.object(agent.os.path, "isfile", return_value=True), \\
-                 patch.object(agent.os, "access", return_value=True), \\
-                 patch.object(agent, "command", side_effect=agent.AgentError(500, "Operation not permitted")):
+            mdstat.write_text("Personalities :" + chr(10))
+            with patch.object(agent.os.path, "isfile", return_value=True), patch.object(agent.os, "access", return_value=True), patch.object(agent, "command", side_effect=agent.AgentError(500, "Operation not permitted")):
                 with self.assertRaisesRegex(agent.AgentError, "Operation not permitted"):
                     agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
 

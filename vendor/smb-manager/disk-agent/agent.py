@@ -373,15 +373,30 @@ def build_mdadm_create_args(level, name, paths):
 
 
 def ensure_raid_kernel_support(level, modprobe=MODPROBE, mdstat_path=Path("/proc/mdstat")):
-    """Load and verify the kernel RAID personality before any disk is wiped."""
+    """Verify an active RAID personality, loading it only when necessary."""
     personality = {"raid0": "raid0", "raid1": "raid1"}.get(level)
     if personality is None:
         raise AgentError(400, "Unsupported RAID level")
 
+    def read_personalities():
+        try:
+            return mdstat_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise AgentError(
+                503,
+                f"Unable to verify kernel RAID support; disks were not modified: {exc}",
+            ) from exc
+
+    # A sandboxed service may be allowed to inspect /proc/mdstat but not load
+    # kernel modules. Do not invoke modprobe when the requested personality is
+    # already active.
+    if f"[{personality}]" in read_personalities():
+        return
+
     if not os.path.isfile(modprobe) or not os.access(modprobe, os.X_OK):
         raise AgentError(
             503,
-            f"Kernel RAID support unavailable: modprobe is missing; disks were not modified",
+            "Kernel RAID support unavailable: modprobe is missing; disks were not modified",
         )
 
     try:
@@ -392,15 +407,7 @@ def ensure_raid_kernel_support(level, modprobe=MODPROBE, mdstat_path=Path("/proc
             f"Kernel RAID support for {personality} is unavailable; disks were not modified: {exc}",
         ) from exc
 
-    try:
-        personalities = mdstat_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise AgentError(
-            503,
-            f"Unable to verify kernel RAID support; disks were not modified: {exc}",
-        ) from exc
-
-    if f"[{personality}]" not in personalities:
+    if f"[{personality}]" not in read_personalities():
         raise AgentError(
             503,
             f"Kernel RAID personality {personality} is not active; disks were not modified",

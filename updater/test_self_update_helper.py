@@ -17,6 +17,10 @@ class SelfUpdateHelperTests(unittest.TestCase):
             HELPER.safe_destination("updater/daemon.py"),
             "opt/smbkdv-updater/updater/daemon.py",
         )
+        self.assertEqual(
+            HELPER.safe_destination("updater/self_update_helper.py"),
+            "usr/libexec/smbkdv-updater-helper",
+        )
 
     def test_dashboard_assets_are_confined_to_asset_directory(self):
         self.assertEqual(
@@ -107,7 +111,7 @@ class SelfUpdateHelperTests(unittest.TestCase):
                 __import__("json").loads((state / "jobs" / job_id / "job.json").read_text())["status"],
                 "failed",
             )
-            restart.assert_called_once_with(["smbkdv-updater.service"])
+            restart.assert_not_called()
 
     def test_committed_recovery_finalizes_job_and_cleans_backup(self):
         with tempfile.TemporaryDirectory() as temporary:

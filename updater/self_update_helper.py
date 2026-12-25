@@ -24,6 +24,7 @@ EXACT = {
     "dashboard/index.html": "opt/smbkdv-dashboard/index.html",
     "smb-manager/backend/app/main.py": "opt/smb-manager/backend/app/main.py",
     "disk-agent/agent.py": "opt/smb-disk-agent/agent.py",
+    "disk-agent/smb-disk-agent.service": "etc/systemd/system/smb-disk-agent.service",
     "network-agent/agent.py": "opt/smb-network-agent/agent.py",
     "network-config-agent/agent.py": "opt/smb-network-config-agent/agent.py",
     "network-config-agent/config.py": "opt/smb-network-config-agent/config.py",

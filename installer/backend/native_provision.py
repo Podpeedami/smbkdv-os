@@ -45,6 +45,59 @@ def _copy_tree(source: Path, destination: Path) -> None:
 
 
 
+def _ensure_debian_apt_sources(root: Path) -> bool:
+    """Seed official Debian repositories in the installed target when none exist."""
+    apt_dir = root / "etc/apt"
+    sources_list = apt_dir / "sources.list"
+    sources_dir = apt_dir / "sources.list.d"
+    if sources_list.is_file() and not sources_list.is_symlink():
+        if any(line.strip().startswith(("deb ", "deb-src "))
+               for line in sources_list.read_text(encoding="utf-8").splitlines()):
+            return False
+    if sources_dir.is_dir():
+        for source_file in sorted((*sources_dir.glob("*.list"), *sources_dir.glob("*.sources"))):
+            if source_file.is_symlink() or not source_file.is_file():
+                continue
+            content = source_file.read_text(encoding="utf-8")
+            if source_file.suffix == ".list":
+                active = any(line.strip().startswith(("deb ", "deb-src "))
+                             for line in content.splitlines())
+            else:
+                active = bool(re.search(r"(?m)^Types:\s*(?:[^#\n]*\bdeb\b)", content))
+            if active:
+                return False
+    os_release = root / "etc/os-release"
+    if os_release.is_symlink() or not os_release.is_file():
+        raise RuntimeError("Cannot configure Debian repositories: target /etc/os-release is unavailable")
+    values = {}
+    for line in os_release.read_text(encoding="utf-8").splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            values[key] = value.strip().strip('"').strip("'")
+    codename = values.get("VERSION_CODENAME", "")
+    if values.get("ID") != "debian" or not re.fullmatch(r"[a-z]+", codename):
+        raise RuntimeError("Automatic repository setup is supported only on Debian releases with VERSION_CODENAME")
+    sources_dir.mkdir(parents=True, exist_ok=True)
+    source_file = sources_dir / "smbkdv-debian.sources"
+    if source_file.exists() or source_file.is_symlink():
+        raise RuntimeError("Refusing to overwrite existing SMBKDV Debian source configuration")
+    source_file.write_text(
+        "Types: deb\n"
+        "URIs: http://deb.debian.org/debian\n"
+        f"Suites: {codename} {codename}-updates\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\n"
+        "Types: deb\n"
+        "URIs: http://security.debian.org/debian-security\n"
+        f"Suites: {codename}-security\n"
+        "Components: main contrib non-free non-free-firmware\n"
+        "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n",
+        encoding="utf-8",
+    )
+    os.chmod(source_file, 0o644)
+    return True
+
+
 def _replace_source_once(source: str, old: str, new: str, label: str) -> str:
     count = source.count(old)
     if count != 1:
@@ -320,6 +373,7 @@ def install_native_stack(
         "samba-common-bin", "smbclient", "util-linux", "openssl",
         "libcrypt1", "nano",
     ], env=env)
+    _ensure_debian_apt_sources(root)
 
     report(52, "Подготовка исходников SMB Manager")
     with tempfile.TemporaryDirectory(prefix="smbkdv-native-") as temp_name:

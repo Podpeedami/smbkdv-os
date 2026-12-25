@@ -171,6 +171,7 @@ def build_release(version, private_key, public_key, output_dir):
             ROOT / "updater/updater.py",
             ROOT / "updater/apply.py",
             ROOT / "updater/daemon.py",
+            ROOT / "updater/self_update_helper.py",
         ]
         if not all(path.is_file() for path in required):
             raise ValueError("One or more required OTA source files are missing")
@@ -213,7 +214,7 @@ def build_release(version, private_key, public_key, output_dir):
                 "network-agent/agent.py",
             )
 
-            for name in ("__init__.py", "updater.py", "apply.py", "daemon.py"):
+            for name in ("__init__.py", "updater.py", "apply.py", "daemon.py", "self_update_helper.py"):
                 add_file(archive, ROOT / "updater" / name, f"updater/{name}")
 
             for name in ("agent.py", "config.py", "transaction.py", "rollback.py"):

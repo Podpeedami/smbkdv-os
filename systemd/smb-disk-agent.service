@@ -7,7 +7,7 @@ Requires=smb-disk-mount-root.service
 Type=simple
 User=root
 Group=root
-RuntimeDirectory=smb-disk-agent
+RuntimeDirectory=smb-disk-agent mdadm
 RuntimeDirectoryMode=0750
 RuntimeDirectoryPreserve=yes
 ExecStart=/usr/bin/python3 /opt/smb-disk-agent/agent.py
@@ -16,18 +16,20 @@ RestartSec=3
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-ProtectKernelTunables=yes
+# mdadm must write /sys/module/md_mod/parameters/new_array to allocate an array.
+# This dedicated root service needs sysfs writes; module loading remains blocked.
+ProtectKernelTunables=no
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 PrivateTmp=yes
 PrivateDevices=no
-ReadWritePaths=/dev /etc /mnt/smb-manager
+ReadWritePaths=/dev /etc /run/mdadm /mnt/smb-manager
 RestrictAddressFamilies=AF_UNIX
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_FOWNER
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_MKNOD CAP_DAC_OVERRIDE CAP_FOWNER
 SystemCallFilter=~@mount
 
 [Install]

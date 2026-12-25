@@ -228,7 +228,7 @@ class RaidServiceSandboxTests(unittest.TestCase):
         self.assertNotIn("ProtectKernelTunables=yes", unit)
         self.assertIn("ProtectKernelModules=yes", unit)
         self.assertIn("PrivateDevices=no", unit)
-        self.assertRegex(unit, r"(?m)^RuntimeDirectory=.*(?:^|\\s)mdadm(?:\\s|$)")
+        self.assertRegex(unit, r"(?m)^RuntimeDirectory=.*(?:^|\s)mdadm(?:\s|$)")
         self.assertIn("CAP_SYS_ADMIN", unit)
         self.assertRegex(unit, r"(?m)^CapabilityBoundingSet=.*(?:^|\s)CAP_MKNOD(?:\s|$)")
 

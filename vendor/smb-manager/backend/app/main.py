@@ -259,6 +259,13 @@ def reformat_host_disk(data):
 
 
 
+def disk_agent_request_path(operation):
+    """Return the host disk-agent HTTP path for a supported operation."""
+    if operation == "raid/create":
+        return "/v1/raid/create"
+    return f"/v1/disks/{operation}"
+
+
 def call_disk_agent(operation, data, timeout=120):
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
@@ -266,7 +273,7 @@ def call_disk_agent(operation, data, timeout=120):
         connection.connect(DISK_AGENT_SOCKET)
         body = json.dumps(data, separators=(",", ":")).encode("utf-8")
         request = (
-            f"POST /v1/disks/{operation} HTTP/1.1\r\n".encode("ascii")
+            f"POST {disk_agent_request_path(operation)} HTTP/1.1\r\n".encode("ascii")
             + b"Host: localhost\r\nContent-Type: application/json\r\n"
             + f"Content-Length: {len(body)}\r\n".encode("ascii")
             + b"Connection: close\r\n\r\n" + body

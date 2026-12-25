@@ -4,7 +4,8 @@ The host-side agent runs outside Docker and exposes a narrow API over a root-own
 
 ## Operations
 
-- `GET /v1/disks`: fixed, read-only `lsblk` inventory.
+- `GET /v1/disks`: fixed, read-only `lsblk` inventory plus detected software RAID arrays.
+- `POST /v1/raid/create`: create a named RAID 0 or RAID 1 from 2-8 explicitly confirmed whole physical disks, format the new array as ext4, register its UUID in `/etc/fstab` and `/etc/mdadm/mdadm.conf`, and mount it below `/mnt/smb-manager/<UUID>`. The agent revalidates every disk identity, system-disk ancestry, mounts, swap, holders, and unique serial numbers immediately before wiping signatures and creating the array.
 - `POST /v1/disks/prepare`: explicitly confirmed preparation of one whole disk as GPT + one ext4 partition, followed by UUID-based mounting and an `/etc/fstab` entry.
 - `POST /v1/disks/mount-existing`: mount an existing, unmounted ext4 partition by its verified UUID. It never writes a partition table or filesystem and never invokes mkfs. The filesystem is mounted at `/mnt/smb-manager/<UUID>` and registered in `/etc/fstab`.\n- `POST /v1/disks/unmount`: unmount a managed filesystem, remove its exact managed fstab entry, and preserve the filesystem and all files. The SMB Manager API first refuses while any SMB share references the disk or any SMB session, tree connection, or open file remains active.\n- `POST /v1/disks/reformat`: explicitly confirmed reformatting of the single ext4 partition on an already-managed disk. The partition table is preserved; the filesystem UUID, mountpoint, fstab entry, and systemd mount unit are refreshed.
 - Other methods and paths are rejected.
@@ -52,3 +53,8 @@ curl --fail --silent --show-error \
 ```
 
 Never send a prepare or reformat request until the UI has displayed the exact disk identity and the operator has explicitly confirmed data destruction. Before reformatting, remove every SMB share that uses the target disk and disconnect all SMB clients; the application checks both conditions again server-side using the managed share registry and `smbstatus --json`.
+
+
+## Software RAID
+
+The OTA-updated host agent checks for `mdadm` at startup. If it is absent, it invokes a fixed, isolated `systemd-run` job to refresh Debian package metadata and install only `mdadm`; it does not accept package names or commands from the Dashboard. RAID creation is limited to RAID 0 and RAID 1, with 2-8 whole disks and an exact confirmation phrase (`CREATE RAID0 <name>` or `CREATE RAID1 <name>`). Creating an array irreversibly erases the selected disks. RAID 0 has no redundancy; RAID 1 mirrors data. Neither replaces backups. The agent records the array in mdadm configuration and mounts the ext4 filesystem by UUID. Array deletion and reshape are intentionally not exposed by this API.

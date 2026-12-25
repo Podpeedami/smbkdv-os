@@ -229,6 +229,7 @@ class RaidServiceSandboxTests(unittest.TestCase):
         self.assertIn("ProtectKernelModules=yes", unit)
         self.assertIn("PrivateDevices=no", unit)
         self.assertIn("CAP_SYS_ADMIN", unit)
+        self.assertRegex(unit, r"(?m)^CapabilityBoundingSet=.*(?:^|\s)CAP_MKNOD(?:\s|$)")
 
     def test_disk_agent_allows_mdadm_runtime_state_writes(self):
         from pathlib import Path

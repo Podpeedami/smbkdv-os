@@ -146,6 +146,78 @@ class SelfUpdateHelperTests(unittest.TestCase):
                 "succeeded",
             )
 
+    def test_cleanup_previous_transaction_removes_orphan_backup_without_consuming_request(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            txn = state / "self-update"
+            backup = txn / "backup"
+            backup.mkdir(parents=True)
+            (backup / "000000.bak").write_text("stale")
+            request = state / "self-update-request.json"
+            request.write_text('{"plan_id":"' + "e" * 32 + '"}')
+            journal = txn / "transaction.json"
+            with (
+                patch.object(HELPER, "STATE", state),
+                patch.object(HELPER, "TXN_DIR", txn),
+                patch.object(HELPER, "JOURNAL", journal),
+            ):
+                HELPER.cleanup_previous_transaction()
+            self.assertFalse(backup.exists())
+            self.assertTrue(request.exists())
+
+    def test_cleanup_previous_transaction_recovers_existing_journal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            txn = Path(temporary) / "self-update"
+            txn.mkdir()
+            journal = txn / "transaction.json"
+            journal.write_text("{}")
+            with (
+                patch.object(HELPER, "TXN_DIR", txn),
+                patch.object(HELPER, "JOURNAL", journal),
+                patch.object(HELPER, "recover", return_value="committed") as recover,
+            ):
+                HELPER.cleanup_previous_transaction()
+            recover.assert_called_once_with()
+
+    def test_successful_install_finalizes_transaction_immediately(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root = base / "root"
+            state = base / "state"
+            plan_id = "1" * 32
+            job_id = "2" * 32
+            plan_dir = state / plan_id
+            payload = plan_dir / "payload"
+            (payload / "dashboard").mkdir(parents=True)
+            (payload / "dashboard/server.py").write_text("new dashboard")
+            (state / "jobs" / job_id).mkdir(parents=True)
+            plan_dir.mkdir(parents=True, exist_ok=True)
+            (plan_dir / "plan.json").write_text(json.dumps({
+                "status": "installing", "version": "0.4.0"
+            }))
+            (state / "jobs" / job_id / "job.json").write_text(json.dumps({
+                "job_id": job_id, "status": "running"
+            }))
+            txn = state / "self-update"
+            journal = txn / "transaction.json"
+            version_file = root / "etc/smbkdv/version"
+            with (
+                patch.object(HELPER, "ROOT", root),
+                patch.object(HELPER, "STATE", state),
+                patch.object(HELPER, "TXN_DIR", txn),
+                patch.object(HELPER, "JOURNAL", journal),
+                patch.object(HELPER, "VERSION_FILE", version_file),
+                patch.object(HELPER, "restart"),
+                patch.object(HELPER, "recover", wraps=HELPER.recover) as recover,
+            ):
+                HELPER.install(plan_id, job_id, "0.4.0")
+            recover.assert_called_once_with()
+            self.assertFalse(journal.exists())
+            self.assertFalse((txn / "backup").exists())
+            self.assertEqual(version_file.read_text(), "0.4.0\n")
+
 
 if __name__ == "__main__":
     unittest.main()

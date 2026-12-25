@@ -66,6 +66,9 @@ jobs:
           python3 -m py_compile agent.py test_agent.py
           python3 -m unittest test_agent -v
 
+      - name: Test SMB Manager disk-agent routes
+        run: python3 -m unittest discover -s vendor/smb-manager/backend -p 'test_*.py' -v
+
       - name: Compile SMB Manager backend
         run: python3 -m py_compile vendor/smb-manager/backend/app/main.py
 

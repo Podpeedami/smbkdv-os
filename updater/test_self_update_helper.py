@@ -216,7 +216,7 @@ class SelfUpdateHelperTests(unittest.TestCase):
             recover.assert_called_once_with()
             self.assertFalse(journal.exists())
             self.assertFalse((txn / "backup").exists())
-            self.assertEqual(version_file.read_text(), "0.4.0\\n")
+            self.assertEqual(version_file.read_text(), "0.4.0\n")
 
 
 if __name__ == "__main__":

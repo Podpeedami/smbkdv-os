@@ -97,16 +97,33 @@ class CleanDeviceTests(unittest.TestCase):
 
 
 class RaidKernelPreflightTests(unittest.TestCase):
-    def test_loads_and_verifies_raid1_personality(self):
+    def test_skips_modprobe_when_raid1_personality_is_already_active(self):
         import tempfile
         from pathlib import Path
 
         with tempfile.TemporaryDirectory() as directory:
             mdstat = Path(directory) / "mdstat"
             mdstat.write_text("Personalities : [raid1]" + chr(10))
-            with patch.object(agent.os.path, "isfile", return_value=True) as isfile, patch.object(agent.os, "access", return_value=True) as access, patch.object(agent, "command") as run:
+            with patch.object(agent, "command") as run:
                 agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
-        run.assert_called_once_with(["/usr/sbin/modprobe", "raid1"], timeout=15)
+        run.assert_not_called()
+
+    def test_loads_and_verifies_raid1_personality_when_not_active(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            mdstat = Path(directory) / "mdstat"
+            mdstat.write_text("Personalities :" + chr(10))
+
+            def load_personality(args, timeout):
+                self.assertEqual(args, ["/usr/sbin/modprobe", "raid1"])
+                self.assertEqual(timeout, 15)
+                mdstat.write_text("Personalities : [raid1]" + chr(10))
+
+            with patch.object(agent.os.path, "isfile", return_value=True), patch.object(agent.os, "access", return_value=True), patch.object(agent, "command", side_effect=load_personality) as run:
+                agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
+        run.assert_called_once()
 
     def test_rejects_missing_kernel_personality_before_disk_operations(self):
         import tempfile

@@ -424,8 +424,7 @@ def create_raid_array(data):
         raise AgentError(503, "Dedicated mount root is not writable")
     if not FSTAB.is_file() or not os.access(FSTAB, os.W_OK):
         raise AgentError(503, "System fstab is not writable")
-    required_tools = (MDADM, WIPEFS, SGDISK, PARTPROBE, UDEVADM, MKFS_EXT4, BLKID,
-                      SYSTEMD_ESCAPE, SYSTEMCTL)
+    required_tools = (MDADM, UDEVADM, MKFS_EXT4, BLKID, SYSTEMD_ESCAPE, SYSTEMCTL)
     if any(not os.path.isfile(tool) or not os.access(tool, os.X_OK) for tool in required_tools):
         raise AgentError(503, "RAID tools are unavailable; install mdadm and standard disk utilities")
     phrase = f"CREATE RAID{level[-1]} {name}"
@@ -447,10 +446,9 @@ def create_raid_array(data):
             if len(fields) >= 2 and fields[0] == "ARRAY" and fields[1] == array_path:
                 raise AgentError(409, "An array with this name is already registered in mdadm.conf")
     paths = [device["path"] for device in devices]
-    for path in paths:
-        command([WIPEFS, "--all", "--force", path], timeout=30)
-        command([SGDISK, "--zap-all", path], timeout=30)
-        command([PARTPROBE, path], timeout=10)
+    # Let mdadm allocate its metadata before any separate disk-cleanup command.
+    # In particular, do not wipe partition/filesystem signatures before mdadm
+    # has accepted the selected members and successfully started the array.
     mdadm_args = build_mdadm_create_args(level, name, paths)
     command([*mdadm_args, *paths], timeout=300)
     command([UDEVADM, "settle", "--timeout=30"], timeout=35)

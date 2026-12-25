@@ -219,5 +219,17 @@ class RaidValidationTests(unittest.TestCase):
 
 
 
+class RaidServiceSandboxTests(unittest.TestCase):
+    def test_disk_agent_allows_mdadm_sysfs_array_creation_without_module_loading(self):
+        from pathlib import Path
+
+        unit = Path(__file__).with_name("smb-disk-agent.service").read_text(encoding="utf-8")
+        self.assertIn("ProtectKernelTunables=no", unit)
+        self.assertNotIn("ProtectKernelTunables=yes", unit)
+        self.assertIn("ProtectKernelModules=yes", unit)
+        self.assertIn("PrivateDevices=no", unit)
+        self.assertIn("CAP_SYS_ADMIN", unit)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -358,6 +358,23 @@ def recover() -> str:
     return "rolled_back"
 
 
+def cleanup_previous_transaction() -> None:
+    """Finish or roll back stale transactions before starting a new install."""
+    if JOURNAL.exists() or JOURNAL.is_symlink():
+        recover()
+        return
+
+    # Do not call recover() when there is no journal: the current install request
+    # may already exist and must not be mistaken for an interrupted handoff.
+    backup_root = TXN_DIR / "backup"
+    if backup_root.is_symlink():
+        raise HelperError("Orphan transaction backup path is unsafe")
+    if backup_root.exists():
+        if not backup_root.is_dir():
+            raise HelperError("Orphan transaction backup is not a directory")
+        shutil.rmtree(backup_root)
+
+
 def install(plan_id: str, job_id: str, version: str) -> None:
     if re.fullmatch(r"[0-9a-f]{32}", plan_id or "") is None:
         raise HelperError("Invalid plan ID")
@@ -379,6 +396,7 @@ def install(plan_id: str, job_id: str, version: str) -> None:
     TXN_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     if TXN_DIR.is_symlink():
         raise HelperError("Transaction directory is unsafe")
+    cleanup_previous_transaction()
     backup_root = TXN_DIR / "backup"
     if backup_root.exists() or backup_root.is_symlink():
         raise HelperError("A previous transaction backup exists")
@@ -447,6 +465,9 @@ def install(plan_id: str, job_id: str, version: str) -> None:
                 journal["phase"] = "applying"
                 atomic_json(JOURNAL, journal)
                 raise
+        # The recovery unit may already have completed at boot (RemainAfterExit).
+        # Finalize here so the next OTA does not inherit this transaction's backup.
+        recover()
     except Exception:
         if JOURNAL.exists():
             recover()

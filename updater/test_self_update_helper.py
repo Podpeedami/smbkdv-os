@@ -60,13 +60,17 @@ class SelfUpdateHelperTests(unittest.TestCase):
             txn = state / "self-update"
             backup = txn / "backup"
             destination = root / "opt/smbkdv-updater/updater/daemon.py"
+            dashboard_destination = root / "opt/smbkdv-dashboard/server.py"
             version_file = root / "etc/smbkdv/version"
             destination.parent.mkdir(parents=True)
+            dashboard_destination.parent.mkdir(parents=True)
             version_file.parent.mkdir(parents=True)
             backup.mkdir(parents=True)
             destination.write_text("new daemon")
+            dashboard_destination.write_text("new dashboard")
             version_file.write_text("0.2.0\n")
             (backup / "000000.bak").write_text("old daemon")
+            (backup / "000001.bak").write_text("old dashboard")
             plan_id = "a" * 32
             job_id = "b" * 32
             (state / plan_id).mkdir(parents=True)
@@ -89,6 +93,10 @@ class SelfUpdateHelperTests(unittest.TestCase):
                     "destination": "opt/smbkdv-updater/updater/daemon.py",
                     "backup": "000000.bak",
                     "existed": True,
+                }, {
+                    "destination": "opt/smbkdv-dashboard/server.py",
+                    "backup": "000001.bak",
+                    "existed": True,
                 }],
                 "services": ["smbkdv-updater.service"],
             }))
@@ -102,6 +110,7 @@ class SelfUpdateHelperTests(unittest.TestCase):
             ):
                 self.assertEqual(HELPER.recover(), "rolled_back")
             self.assertEqual(destination.read_text(), "old daemon")
+            self.assertEqual(dashboard_destination.read_text(), "old dashboard")
             self.assertEqual(version_file.read_text(), "0.1.0\n")
             self.assertEqual(
                 __import__("json").loads((state / plan_id / "plan.json").read_text())["status"],

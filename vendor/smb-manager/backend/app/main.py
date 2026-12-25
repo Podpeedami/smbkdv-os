@@ -1680,6 +1680,13 @@ def frontend_fallback(full_path: str):
     if full_path == "api" or full_path.startswith("api/"):
         raise HTTPException(status_code=404, detail="Not found")
 
+    # The OTA health probe requests /. Do not report the updated SMB Manager
+    # healthy until the host disk agent and its mdadm dependency are ready.
+    if not full_path:
+        disk_status = read_disk_inventory()
+        if disk_status.get("raid_supported") is not True:
+            raise HTTPException(status_code=503, detail="Host RAID dependency is not ready")
+
     index_file = FRONTEND_DIR / "index.html"
     if not index_file.is_file():
         raise HTTPException(status_code=404, detail="Frontend is not installed")

@@ -116,6 +116,21 @@ def add_file(archive, source, name):
         archive.addfile(info, stream)
 
 
+def disk_agent_payload_entries():
+    """Files safe to include when bootstrapping from older OTA helpers.
+
+    The systemd unit is intentionally omitted: pre-0.1.21 helpers reject
+    that archive path before they can install the helper containing its
+    allowlist entry. The unit is already installed on supported NAS systems.
+    """
+    return (
+        (
+            ROOT / "vendor/smb-manager/disk-agent/agent.py",
+            "disk-agent/agent.py",
+        ),
+    )
+
+
 def build_release(version, private_key, public_key, output_dir):
     if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
         raise ValueError("Version must use the exact X.Y.Z format")
@@ -161,7 +176,6 @@ def build_release(version, private_key, public_key, output_dir):
             dashboard / "index.html",
             ROOT / "vendor/smb-manager/backend/app/main.py",
             ROOT / "vendor/smb-manager/disk-agent/agent.py",
-            ROOT / "vendor/smb-manager/disk-agent/smb-disk-agent.service",
             ROOT / "network-agent/agent.py",
             ROOT / "network-config-agent/agent.py",
             ROOT / "network-config-agent/config.py",
@@ -198,16 +212,8 @@ def build_release(version, private_key, public_key, output_dir):
                         f"dashboard/smb-manager-ui/assets/{source.name}",
                     )
 
-            add_file(
-                archive,
-                ROOT / "vendor/smb-manager/disk-agent/agent.py",
-                "disk-agent/agent.py",
-            )
-            add_file(
-                archive,
-                ROOT / "vendor/smb-manager/disk-agent/smb-disk-agent.service",
-                "disk-agent/smb-disk-agent.service",
-            )
+            for source, archive_name in disk_agent_payload_entries():
+                add_file(archive, source, archive_name)
             add_file(
                 archive,
                 ROOT / "network-agent/agent.py",

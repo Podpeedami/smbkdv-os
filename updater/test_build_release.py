@@ -4,7 +4,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from updater.build_release import validate_signing_keys, VERSION_RE
+from updater.build_release import (
+    validate_signing_keys, VERSION_RE, disk_agent_payload_entries,
+)
+
+
+
+class BuildReleasePayloadTests(unittest.TestCase):
+    def test_disk_agent_payload_omits_unit_for_old_helper_compatibility(self):
+        entries = disk_agent_payload_entries()
+        archive_names = [archive_name for _, archive_name in entries]
+
+        self.assertEqual(archive_names, ["disk-agent/agent.py"])
+        self.assertNotIn("disk-agent/smb-disk-agent.service", archive_names)
+        self.assertTrue(entries[0][0].name == "agent.py")
 
 
 class BuildReleaseKeyTests(unittest.TestCase):

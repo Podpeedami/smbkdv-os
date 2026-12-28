@@ -663,7 +663,7 @@ def replace_raid1_member(data):
     new_path = new_disk["path"]
     if any(canonical(item["device"]) == canonical(new_path) for item in members):
         raise AgentError(409, "Replacement disk is already a member of this array")
-    if new_disk.get("children") or new_disk.get("fstype") or new_disk.get("uuid") or new_disk.get("label"):
+    if new_disk.get("children") or new_disk.get("fstype") or new_disk.get("uuid") or new_disk.get("label") or new_disk.get("pttype"):
         raise AgentError(409, "Replacement disk must be blank and have no partitions or filesystem signatures")
     component_size_path = sysfs_md / "component_size"
     try:

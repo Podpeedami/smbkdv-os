@@ -372,6 +372,39 @@ def build_mdadm_create_args(level, name, paths):
     return args
 
 
+def cleanup_stale_md_device_nodes(dev_dir=Path("/dev"), sys_dev_block=Path("/sys/dev/block")):
+    """Remove only orphaned numeric md block nodes with no live sysfs device."""
+    if not sys_dev_block.is_dir():
+        raise AgentError(503, "Unable to verify md device nodes against sysfs; refusing cleanup")
+    removed = []
+    for node in sorted(dev_dir.glob("md*")):
+        if not re.fullmatch(r"md[0-9]+", node.name):
+            continue
+        try:
+            info = node.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISBLK(info.st_mode):
+            continue
+        major = os.major(info.st_rdev)
+        minor = os.minor(info.st_rdev)
+        if major != 9:
+            continue
+        if (sys_dev_block / f"{major}:{minor}").exists():
+            continue
+        try:
+            node.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise AgentError(
+                503,
+                f"Unable to remove stale md device node {node}: {exc}",
+            ) from exc
+        removed.append(str(node))
+    return removed
+
+
 def ensure_raid_kernel_support(level, modprobe=MODPROBE, mdstat_path=Path("/proc/mdstat")):
     """Verify an active RAID personality, loading it only when necessary."""
     personality = {"raid0": "raid0", "raid1": "raid1"}.get(level)
@@ -446,6 +479,11 @@ def create_raid_array(data):
             if len(fields) >= 2 and fields[0] == "ARRAY" and fields[1] == array_path:
                 raise AgentError(409, "An array with this name is already registered in mdadm.conf")
     paths = [device["path"] for device in devices]
+    # mdadm may reuse a numeric /dev/mdN node left behind by a failed
+    # create. If no matching sysfs device exists, the node is orphaned and
+    # prevents mdadm from opening the newly allocated array device.
+    cleanup_stale_md_device_nodes()
+
     # Let mdadm allocate its metadata before any separate disk-cleanup command.
     # In particular, do not wipe partition/filesystem signatures before mdadm
     # has accepted the selected members and successfully started the array.

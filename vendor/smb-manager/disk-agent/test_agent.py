@@ -149,6 +149,57 @@ class RaidKernelPreflightTests(unittest.TestCase):
                     agent.ensure_raid_kernel_support("raid1", "/usr/sbin/modprobe", mdstat)
 
 
+class StaleMdDeviceNodeTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.dev = self.root / "dev"
+        self.sys_dev_block = self.root / "sys" / "dev" / "block"
+        self.dev.mkdir()
+        self.sys_dev_block.mkdir(parents=True)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_removes_orphaned_md_block_device_node(self):
+        node = self.dev / "md127"
+        node.touch()
+        with patch.object(agent.stat, "S_ISBLK", return_value=True), \\
+             patch.object(agent.os, "major", return_value=9), \\
+             patch.object(agent.os, "minor", return_value=127):
+            removed = agent.cleanup_stale_md_device_nodes(self.dev, self.sys_dev_block)
+        self.assertEqual(removed, [str(node)])
+        self.assertFalse(node.exists())
+
+    def test_keeps_md_node_that_has_a_live_sysfs_device(self):
+        node = self.dev / "md127"
+        node.touch()
+        (self.sys_dev_block / "9:127").touch()
+        with patch.object(agent.stat, "S_ISBLK", return_value=True), \\
+             patch.object(agent.os, "major", return_value=9), \\
+             patch.object(agent.os, "minor", return_value=127):
+            removed = agent.cleanup_stale_md_device_nodes(self.dev, self.sys_dev_block)
+        self.assertEqual(removed, [])
+        self.assertTrue(node.exists())
+
+    def test_keeps_non_md_block_device_nodes(self):
+        node = self.dev / "md127"
+        node.touch()
+        with patch.object(agent.stat, "S_ISBLK", return_value=True), \\
+             patch.object(agent.os, "major", return_value=8), \\
+             patch.object(agent.os, "minor", return_value=127):
+            removed = agent.cleanup_stale_md_device_nodes(self.dev, self.sys_dev_block)
+        self.assertEqual(removed, [])
+        self.assertTrue(node.exists())
+
+    def test_refuses_cleanup_when_sysfs_is_unavailable(self):
+        with self.assertRaisesRegex(agent.AgentError, "refusing cleanup"):
+            agent.cleanup_stale_md_device_nodes(self.dev, self.root / "missing")
+
+
 class RaidValidationTests(unittest.TestCase):
     def test_mdadm_create_uses_posix_compatible_array_name(self):
         args = agent.build_mdadm_create_args(

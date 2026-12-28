@@ -193,6 +193,23 @@ def canonical(path):
     return os.path.realpath(path) if path else ""
 
 
+def _mountpoint_matches_device(target, expected_device):
+    """Validate every mount record for a target, including duplicate mountinfo entries."""
+    output = command(
+        [FINDMNT, "-n", "-o", "SOURCE", "--mountpoint", str(target)],
+        timeout=10,
+    )
+    sources = [
+        line.strip().split("[", 1)[0]
+        for line in output.splitlines()
+        if line.strip()
+    ]
+    return bool(sources) and all(
+        canonical(source) == canonical(expected_device)
+        for source in sources
+    )
+
+
 def mounted(device):
     return any(
         mountpoint
@@ -681,8 +698,7 @@ def manage_raid_mount(data, mount):
             command([SYSTEMCTL, "start", unit_name], timeout=120)
             if not os.path.ismount(target):
                 raise AgentError(503, "RAID mount unit started but filesystem is not mounted")
-            source = command([FINDMNT, "-n", "-o", "SOURCE", "--mountpoint", str(target)], timeout=10)
-            if canonical(source.split("[", 1)[0]) != canonical(array_path):
+            if not _mountpoint_matches_device(target, array_path):
                 raise AgentError(409, "Mounted filesystem source does not match the selected RAID array")
         except Exception:
             if updated != lines:
@@ -698,8 +714,7 @@ def manage_raid_mount(data, mount):
 
     if not os.path.ismount(target):
         raise AgentError(409, "RAID filesystem is not mounted")
-    source = command([FINDMNT, "-n", "-o", "SOURCE", "--mountpoint", str(target)], timeout=10)
-    if canonical(source.split("[", 1)[0]) != canonical(array_path):
+    if not _mountpoint_matches_device(target, array_path):
         raise AgentError(409, "Mountpoint is backed by a different block device")
     nested = subprocess.run(
         [FINDMNT, "--raw", "--noheadings", "--output", "TARGET", "--submounts", str(target)],
@@ -1030,8 +1045,7 @@ def unmount_existing_disk(data):
         raise AgentError(409, "Expected exactly one managed fstab entry; refusing to unmount")
     if not os.path.ismount(target):
         raise AgentError(409, "Managed filesystem is not mounted")
-    sources = command([FINDMNT, "-n", "-o", "SOURCE", "--mountpoint", str(target)], timeout=10).splitlines()
-    if not sources or any(canonical(source.strip().split("[", 1)[0]) != canonical(partitions[0].get("path")) for source in sources):
+    if not _mountpoint_matches_device(target, partitions[0].get("path")):
         raise AgentError(409, "Mountpoint is backed by a different block device")
     nested = subprocess.run(
         [FINDMNT, "--raw", "--noheadings", "--output", "TARGET", "--submounts", str(target)],
@@ -1126,18 +1140,7 @@ def reformat_disk(data):
     if mountpoints != {str(old_target)} or not os.path.ismount(old_target):
         raise AgentError(409, "Partition is not mounted at its expected managed mountpoint")
 
-    mount_sources = [
-        line.strip().split("[", 1)[0]
-        for line in command(
-            [FINDMNT, "-n", "-o", "SOURCE", "--mountpoint", str(old_target)],
-            timeout=10,
-        ).splitlines()
-        if line.strip()
-    ]
-    if not mount_sources or any(
-        canonical(source) != canonical(partition_path)
-        for source in mount_sources
-    ):
+    if not _mountpoint_matches_device(old_target, partition_path):
         raise AgentError(409, "Managed mountpoint is backed by a different block device")
 
     if any(

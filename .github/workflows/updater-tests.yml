@@ -41,7 +41,9 @@ jobs:
           python3 -m unittest \
             updater.test_apply \
             updater.test_apply_security \
-            updater.test_build_release \
+            updater.test_build_release \\
+            updater.test_build_bootstrap \\
+            updater.test_bootstrap \
             updater.test_daemon \
             updater.test_self_update_helper \
             updater.test_updater \

@@ -422,10 +422,14 @@ export default function DiskPage() {
       setError("Выберите свободный пустой диск для замены.");
       return;
     }
-    const phrase = "REPLACE " + member.device + " WITH " + newPath;
+    const phrase = member.device
+      ? "REPLACE " + member.device + " WITH " + newPath
+      : "ADD " + newPath + " TO " + array.device;
     const accepted = window.confirm(
-      "Заменить участника зеркала " + member.device + " на " + newPath + "?\\n\\n" +
-      "Массив останется доступным, но во время синхронизации отказоустойчивость будет снижена. " +
+      (member.device
+        ? "Заменить участника зеркала " + member.device + " на " + newPath + "?"
+        : "Добавить " + newPath + " в деградировавшее зеркало " + array.device + "?") +
+      "\\n\\nМассив останется доступным, но во время синхронизации отказоустойчивость будет снижена. " +
       "Новый диск должен быть не меньше текущего RAID-размера. Данные на новом диске будут перезаписаны."
     );
     if (!accepted) return;
@@ -434,7 +438,7 @@ export default function DiskPage() {
       setOperationMessage("Замена диска отменена: подтверждающая фраза не совпала.");
       return;
     }
-    const key = array.array_uuid + ":" + member.device;
+    const key = array.array_uuid + ":" + (member.device || ("slot-" + member.role));
     setReplacingMember(key);
     setOperationMessage("");
     setError("");
@@ -448,7 +452,7 @@ export default function DiskPage() {
         body: JSON.stringify({
           array: array.device,
           expected_array_uuid: array.array_uuid,
-          old_member: member.device,
+          old_member: member.device || null,
           new_disk: {
             device: newPath,
             expected_serial: newDisk.serial,
@@ -606,7 +610,7 @@ export default function DiskPage() {
                       const selectedReplacement = replacementSelections[key] || "";
                       return (
                         <div className="raidMemberRow" key={member.device}>
-                          <span><b>{member.device}</b> · роль {member.role || "—"} · {member.state}</span>
+                          <span><b>{member.device || "Диск отсутствует"}</b> · роль {member.role || "—"} · {member.state}</span>
                           {array.level === "raid1" && (
                             <div className="raidReplaceControls">
                               <select value={selectedReplacement} onChange={(event) => setReplacementSelections((current) => ({ ...current, [key]: event.target.value }))} disabled={Boolean(replacingMember) || Boolean(raidMountBusy)}>

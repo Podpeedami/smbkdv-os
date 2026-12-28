@@ -468,6 +468,54 @@ class RaidResolvedDeviceUseTests(unittest.TestCase):
             self.assertEqual(result["uuid"], filesystem_uuid)
 
 
+class MountSourceValidationTests(unittest.TestCase):
+    def test_accepts_duplicate_mount_records_for_the_same_raid_device(self):
+        def canonical(path):
+            return "/dev/md127" if path in {"/dev/md127", "/dev/md/smbkdv:data"} else path
+
+        with patch.object(agent, "command", return_value="/dev/md127\\n/dev/md127") as run:
+            with patch.object(agent, "canonical", side_effect=canonical):
+                self.assertTrue(agent._mountpoint_matches_device(
+                    "/mnt/smb-manager/test-uuid", "/dev/md/smbkdv:data"
+                ))
+
+        run.assert_called_once_with(
+            [
+                agent.FINDMNT, "-n", "-o", "SOURCE",
+                "--mountpoint", "/mnt/smb-manager/test-uuid",
+            ],
+            timeout=10,
+        )
+
+    def test_rejects_duplicate_mount_records_with_a_different_device(self):
+        def canonical(path):
+            return "/dev/md127" if path in {"/dev/md127", "/dev/md/smbkdv:data"} else path
+
+        with patch.object(
+            agent, "command", return_value="/dev/md127\\n/dev/sdc"
+        ):
+            with patch.object(agent, "canonical", side_effect=canonical):
+                self.assertFalse(agent._mountpoint_matches_device(
+                    "/mnt/smb-manager/test-uuid", "/dev/md/smbkdv:data"
+                ))
+
+    def test_rejects_missing_mount_source(self):
+        with patch.object(agent, "command", return_value=""):
+            self.assertFalse(agent._mountpoint_matches_device(
+                "/mnt/smb-manager/test-uuid", "/dev/md127"
+            ))
+
+    def test_strips_filesystem_subdirectory_from_each_source(self):
+        with patch.object(
+            agent, "command",
+            return_value="/dev/md127[/subdir]\\n/dev/md127[/other]",
+        ):
+            with patch.object(agent, "canonical", return_value="/dev/md127"):
+                self.assertTrue(agent._mountpoint_matches_device(
+                    "/mnt/smb-manager/test-uuid", "/dev/md127"
+                ))
+
+
 class RaidManagementCommandTests(unittest.TestCase):
     def test_builds_online_replace_command_without_stopping_array(self):
         args = agent.build_mdadm_replace_args(

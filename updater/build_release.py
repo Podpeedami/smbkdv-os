@@ -138,10 +138,16 @@ def updater_payload_entries():
         (ROOT / "updater" / name, f"updater/{name}")
         for name in names
     )
-    return entries + ((
-        ROOT / "systemd/smbkdv-updater-self-update.service",
-        "updater/smbkdv-updater-self-update.service",
-    ),)
+    return entries + (
+        (
+            ROOT / "systemd/smbkdv-updater-self-update.service",
+            "updater/smbkdv-updater-self-update.service",
+        ),
+        (
+            ROOT / "systemd/smbkdv-updater.service",
+            "updater/smbkdv-updater.service",
+        ),
+    )
 
 
 def build_release(version, private_key, public_key, output_dir):
@@ -192,6 +198,7 @@ def build_release(version, private_key, public_key, output_dir):
             ROOT / "network-agent/agent.py",
             ROOT / "network-config-agent/agent.py",
             ROOT / "systemd/smbkdv-updater-self-update.service",
+            ROOT / "systemd/smbkdv-updater.service",
             ROOT / "network-config-agent/config.py",
             ROOT / "network-config-agent/transaction.py",
             ROOT / "network-config-agent/rollback.py",

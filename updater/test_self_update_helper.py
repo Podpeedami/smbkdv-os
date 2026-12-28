@@ -31,6 +31,10 @@ class SelfUpdateHelperTests(unittest.TestCase):
             ),
             "etc/systemd/system/smbkdv-updater-self-update.service",
         )
+        self.assertEqual(
+            HELPER.safe_destination("updater/smbkdv-updater.service"),
+            "etc/systemd/system/smbkdv-updater.service",
+        )
 
     def test_dashboard_assets_are_confined_to_asset_directory(self):
         self.assertEqual(
@@ -201,6 +205,65 @@ class SelfUpdateHelperTests(unittest.TestCase):
             ):
                 HELPER.cleanup_previous_transaction()
             recover.assert_called_once_with()
+
+
+    def test_updater_only_install_reloads_systemd_before_restarting_updater(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root = base / "root"
+            state = base / "state"
+            plan_id = "a" * 32
+            job_id = "b" * 32
+            plan_dir = state / plan_id
+            payload = plan_dir / "payload" / "updater"
+            payload.mkdir(parents=True)
+            for name in ("__init__.py", "updater.py", "apply.py", "daemon.py"):
+                (payload / name).write_text("# updater module")
+            (payload / "smbkdv-updater.service").write_text("[Service]\\n")
+            (state / "jobs" / job_id).mkdir(parents=True)
+            (plan_dir / "plan.json").write_text(json.dumps({
+                "status": "installing", "version": "0.4.1"
+            }))
+            (state / "jobs" / job_id / "job.json").write_text(json.dumps({
+                "job_id": job_id, "status": "running"
+            }))
+            txn = state / "self-update"
+            journal = txn / "transaction.json"
+            version_file = root / "etc/smbkdv/version"
+            commands = []
+
+            def fake_run(command, **kwargs):
+                commands.append(command)
+                if command == ["/usr/bin/systemctl", "restart", "smbkdv-updater.service"]:
+                    self.assertEqual(
+                        json.loads(journal.read_text())["phase"], "committed"
+                    )
+                result = type("Result", (), {"returncode": 0, "stderr": ""})()
+                return result
+
+            with (
+                patch.object(HELPER, "ROOT", root),
+                patch.object(HELPER, "STATE", state),
+                patch.object(HELPER, "TXN_DIR", txn),
+                patch.object(HELPER, "JOURNAL", journal),
+                patch.object(HELPER, "VERSION_FILE", version_file),
+                patch.object(HELPER, "restart") as restart,
+                patch.object(HELPER.subprocess, "run", side_effect=fake_run),
+            ):
+                HELPER.install(plan_id, job_id, "0.4.1")
+
+            self.assertEqual(
+                commands,
+                [
+                    ["/usr/bin/systemctl", "daemon-reload"],
+                    ["/usr/bin/systemctl", "restart", "smbkdv-updater.service"],
+                ],
+            )
+            restart.assert_called_once_with([])
+            self.assertFalse(journal.exists())
+            self.assertEqual(version_file.read_text(), "0.4.1\n")
 
     def test_successful_install_finalizes_transaction_immediately(self):
         import json

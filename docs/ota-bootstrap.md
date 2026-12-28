@@ -17,8 +17,30 @@ URL="https://github.com/Podpeedami/smbkdv-os/releases/download/v${VERSION}/${PAC
 
 sudo install -d -o root -g root -m 0700 /opt/smbkdv-bootstrap
 curl --fail --location --show-error "$URL" --output "/tmp/${PACKAGE}"
-sudo tar --extract --gzip --file "/tmp/${PACKAGE}" \
-  --directory /opt/smbkdv-bootstrap --no-same-owner --no-same-permissions
+sudo python3 - <<'PY'
+import tarfile
+from pathlib import Path
+
+archive = Path("/tmp/smbkdv-bootstrap-0.1.23.tar.gz")
+destination = Path("/opt/smbkdv-bootstrap")
+expected = {
+    "bootstrap.py",
+    "manifest.json",
+    "manifest.sig",
+    "updater/apply.py",
+    "updater/daemon.py",
+    "updater/self_update_helper.py",
+    "systemd/smbkdv-updater.service",
+}
+with tarfile.open(archive, "r:gz") as package:
+    members = package.getmembers()
+    if {member.name for member in members} != expected:
+        raise SystemExit("Unexpected bootstrap package contents")
+    if any(not member.isfile() for member in members):
+        raise SystemExit("Bootstrap package may contain only regular files")
+    package.extractall(destination, filter="data")
+print("Bootstrap package safely extracted")
+PY
 ```
 
 Verify the Ed25519 signature with the already trusted production key before running the bootstrap script:

@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "vendor/smb-manager/disk-agent/**"
+      - "vendor/smb-manager/frontend/**"
       - ".github/workflows/disk-agent-tests.yml"
   pull_request:
     paths:
       - "vendor/smb-manager/disk-agent/**"
+      - "vendor/smb-manager/frontend/**"
       - ".github/workflows/disk-agent-tests.yml"
 
 jobs:

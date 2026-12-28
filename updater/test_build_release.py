@@ -12,13 +12,21 @@ from updater.build_release import (
 
 
 class BuildReleasePayloadTests(unittest.TestCase):
-    def test_disk_agent_payload_omits_unit_for_old_helper_compatibility(self):
+    def test_disk_agent_payload_includes_agent_and_matching_systemd_unit(self):
         entries = disk_agent_payload_entries()
         archive_names = [archive_name for _, archive_name in entries]
+        root = Path(__file__).resolve().parents[1]
 
-        self.assertEqual(archive_names, ["disk-agent/agent.py"])
-        self.assertNotIn("disk-agent/smb-disk-agent.service", archive_names)
-        self.assertTrue(entries[0][0].name == "agent.py")
+        self.assertEqual(
+            archive_names,
+            ["disk-agent/agent.py", "disk-agent/smb-disk-agent.service"],
+        )
+        self.assertEqual(entries[0][0], root / "vendor/smb-manager/disk-agent/agent.py")
+        self.assertEqual(
+            entries[1][0],
+            root / "vendor/smb-manager/disk-agent/smb-disk-agent.service",
+        )
+        self.assertTrue(all(source.is_file() for source, _ in entries))
 
 
     def test_updater_payload_includes_self_update_systemd_unit(self):

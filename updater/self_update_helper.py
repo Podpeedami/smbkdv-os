@@ -36,6 +36,7 @@ EXACT = {
     "updater/daemon.py": "opt/smbkdv-updater/updater/daemon.py",
     "updater/self_update_helper.py": "usr/libexec/smbkdv-updater-helper",
     "updater/smbkdv-updater-self-update.service": "etc/systemd/system/smbkdv-updater-self-update.service",
+    "updater/smbkdv-updater.service": "etc/systemd/system/smbkdv-updater.service",
 }
 ASSET_PREFIX = "dashboard/smb-manager-ui/assets/"
 ASSET_DEST = "opt/smbkdv-dashboard/smb-manager-ui/assets/"
@@ -159,17 +160,21 @@ def atomic_copy(source: Path, destination: Path) -> None:
         Path(temporary).unlink(missing_ok=True)
 
 
+def daemon_reload() -> None:
+    result = subprocess.run(
+        ["/usr/bin/systemctl", "daemon-reload"],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    if result.returncode:
+        raise HelperError("systemctl daemon-reload failed: " + result.stderr[-400:])
+
+
 def restart(services: list[str]) -> None:
     import urllib.error
     import urllib.request
 
     if services:
-        result = subprocess.run(
-            ["/usr/bin/systemctl", "daemon-reload"],
-            capture_output=True, text=True, timeout=30, check=False,
-        )
-        if result.returncode:
-            raise HelperError("systemctl daemon-reload failed: " + result.stderr[-400:])
+        daemon_reload()
 
     for service in services:
         if service not in ALLOWED_SERVICES:
@@ -460,7 +465,13 @@ def install(plan_id: str, job_id: str, version: str) -> None:
         version_temp.write_text(version + "\n", encoding="utf-8")
         atomic_copy(version_temp, VERSION_FILE)
         version_temp.unlink(missing_ok=True)
-        restart(sorted(services - {"smbkdv-updater.service"}))
+        ordinary_services = sorted(services - {"smbkdv-updater.service"})
+        # If updater is the only service in this payload, restart() has no
+        # ordinary services to process, so reload systemd explicitly before
+        # restarting the updater with its newly installed unit.
+        if "smbkdv-updater.service" in services and not ordinary_services:
+            daemon_reload()
+        restart(ordinary_services)
         plan["status"] = "installed"
         write_metadata(plan_path, plan)
         job.update({

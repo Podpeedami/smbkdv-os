@@ -35,6 +35,20 @@ class BuildReleasePayloadTests(unittest.TestCase):
         )
         self.assertTrue(entries[archive_name].is_file())
 
+    def test_updater_payload_includes_main_updater_systemd_unit(self):
+        entries = dict(
+            (archive_name, source)
+            for source, archive_name in updater_payload_entries()
+        )
+        archive_name = "updater/smbkdv-updater.service"
+        self.assertIn(archive_name, entries)
+        self.assertEqual(
+            entries[archive_name],
+            Path(__file__).resolve().parents[1]
+            / "systemd/smbkdv-updater.service",
+        )
+        self.assertTrue(entries[archive_name].is_file())
+
 
 class BuildReleaseKeyTests(unittest.TestCase):
     def setUp(self):

@@ -31,6 +31,7 @@ EXACT_FILES = {
     "updater/apply.py": "opt/smbkdv-updater/updater/apply.py",
     "updater/daemon.py": "opt/smbkdv-updater/updater/daemon.py",
     "updater/smbkdv-updater-self-update.service": "etc/systemd/system/smbkdv-updater-self-update.service",
+    "updater/smbkdv-updater.service": "etc/systemd/system/smbkdv-updater.service",
 }
 
 ASSET_PREFIX = "dashboard/smb-manager-ui/assets/"

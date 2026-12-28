@@ -110,12 +110,18 @@ def raid_inventory():
         members = []
         for index in range(member_count):
             member_path = values.get(f"MD_DEVICE_{index}_DEV", "")
-            if member_path and DEVICE_RE.fullmatch(member_path):
-                members.append({
-                    "device": member_path,
-                    "role": values.get(f"MD_DEVICE_{index}_ROLE", ""),
-                    "state": values.get(f"MD_DEVICE_{index}_STATE", "unknown"),
-                })
+            if member_path and not DEVICE_RE.fullmatch(member_path):
+                member_path = ""
+            members.append({
+                "device": member_path,
+                "role": values.get(f"MD_DEVICE_{index}_ROLE", ""),
+                "state": values.get(f"MD_DEVICE_{index}_STATE", "missing"),
+            })
+        sysfs_md = Path("/sys/block") / Path(canonical(device)).name / "md"
+        try:
+            degraded = int((sysfs_md / "degraded").read_text(encoding="ascii").strip())
+        except (OSError, ValueError):
+            degraded = None
         arrays.append({
             "device": device,
             "name": values.get("MD_NAME", "").split(":", 1)[-1],
@@ -124,6 +130,7 @@ def raid_inventory():
             "uuid": uuid,
             "state": values.get("MD_STATE", "unknown"),
             "raid_devices": member_count,
+            "degraded": degraded,
             "members": members,
             "mounted": bool(target and os.path.ismount(target)),
             "mountpoints": [str(target)] if target and os.path.ismount(target) else [],
@@ -608,7 +615,7 @@ def replace_raid1_member(data):
         raise AgentError(409, "RAID array identity changed; refresh inventory")
     if values.get("MD_LEVEL") != "raid1" or int(values.get("MD_DEVICES", "0") or 0) != 2:
         raise AgentError(409, "Online replacement is supported only for two-disk RAID1 mirrors")
-    if not isinstance(old_member, str) or not DEVICE_RE.fullmatch(old_member):
+    if old_member is not None and (not isinstance(old_member, str) or not DEVICE_RE.fullmatch(old_member)):
         raise AgentError(400, "Invalid RAID member path")
     members = []
     for index in range(2):
@@ -617,9 +624,24 @@ def replace_raid1_member(data):
         state = values.get(f"MD_DEVICE_{index}_STATE", "")
         if member_path:
             members.append({"device": member_path, "role": role, "state": state})
-    old_matches = [item for item in members if canonical(item["device"]) == canonical(old_member)]
-    if len(old_matches) != 1 or not old_matches[0]["state"] or "faulty" in old_matches[0]["state"].lower():
-        raise AgentError(409, "Selected member is not an active replaceable RAID1 member")
+    old_matches = [
+        item for item in members
+        if old_member and canonical(item["device"]) == canonical(old_member)
+    ]
+    md_name = Path(canonical(array_path)).name
+    sysfs_md = Path("/sys/block") / md_name / "md"
+    try:
+        degraded = int((sysfs_md / "degraded").read_text(encoding="ascii").strip())
+    except (OSError, ValueError) as exc:
+        raise AgentError(503, "Unable to verify degraded RAID state; refusing replacement") from exc
+    if old_member:
+        if len(old_matches) != 1:
+            raise AgentError(409, "Selected member is no longer part of this RAID1 array")
+        old_state = old_matches[0]["state"].lower()
+        if not old_state:
+            raise AgentError(409, "Selected member state is unknown; refusing replacement")
+    elif degraded < 1:
+        raise AgentError(409, "The RAID1 mirror is not degraded; select an existing member to replace")
     if not isinstance(new_disk_data, dict):
         raise AgentError(400, "Replacement disk identity is required")
     new_disk = validate_target(new_disk_data)
@@ -628,21 +650,30 @@ def replace_raid1_member(data):
         raise AgentError(409, "Replacement disk is already a member of this array")
     if new_disk.get("children") or new_disk.get("fstype") or new_disk.get("uuid") or new_disk.get("label"):
         raise AgentError(409, "Replacement disk must be blank and have no partitions or filesystem signatures")
-    md_name = Path(canonical(array_path)).name
-    component_size_path = Path("/sys/block") / md_name / "md" / "component_size"
+    component_size_path = sysfs_md / "component_size"
     try:
         required_bytes = int(component_size_path.read_text(encoding="ascii").strip()) * 512
     except (OSError, ValueError) as exc:
         raise AgentError(503, "Unable to verify RAID component size; refusing replacement") from exc
     if int(new_disk.get("size") or 0) < required_bytes:
         raise AgentError(409, "Replacement disk is smaller than the RAID member size")
-    phrase = f"REPLACE {old_member} WITH {new_path}"
-    if data.get("confirm") != phrase:
-        raise AgentError(400, f"Confirmation must exactly match: {phrase}")
-    command(build_mdadm_replace_args(array_path, old_member, new_path), timeout=300)
+    if old_member:
+        phrase = f"REPLACE {old_member} WITH {new_path}"
+        if data.get("confirm") != phrase:
+            raise AgentError(400, f"Confirmation must exactly match: {phrase}")
+        if "faulty" in old_state or "removed" in old_state:
+            command([MDADM, "--manage", array_path, "--remove", old_member], timeout=60)
+            command([MDADM, "--manage", array_path, "--add", new_path], timeout=120)
+        else:
+            command(build_mdadm_replace_args(array_path, old_member, new_path), timeout=300)
+    else:
+        phrase = f"ADD {new_path} TO {array_path}"
+        if data.get("confirm") != phrase:
+            raise AgentError(400, f"Confirmation must exactly match: {phrase}")
+        command([MDADM, "--manage", array_path, "--add", new_path], timeout=120)
     command([UDEVADM, "settle", "--timeout=30"], timeout=35)
     return {
-        "ok": True, "array": array_path, "old_member": old_member,
+        "ok": True, "array": array_path, "old_member": old_member or None,
         "new_member": new_path, "serial": new_disk.get("serial"),
         "status": "rebuilding",
         "message": "Replacement accepted; RAID1 resynchronization is in progress",

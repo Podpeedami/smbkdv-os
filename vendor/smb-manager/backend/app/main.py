@@ -911,17 +911,40 @@ def mount_raid_endpoint(data: RaidMount, _: None = Depends(auth)):
     return {**result, "storage_id": f"disk-{result['uuid']}"}
 
 
-def managed_raid_device_matches(stored, selected):
-    """Compare a registered RAID path with inventory, allowing mdadm aliases."""
+def managed_raid_device_matches(stored, selected, expected_uuid, raid_arrays):
+    """Verify a selected RAID device against live inventory and its filesystem UUID.
+
+    The stored device path may be stale after reboot: mdadm can assign a new
+    /dev/mdN node while retaining the same array. The managed filesystem UUID
+    plus the live inventory identity is authoritative, not the old path.
+    """
+    md_path_re = re.compile(r"^/dev/md(?:[0-9]+|/[A-Za-z0-9_.:-]+)$")
     for value in (stored, selected):
         if (
             not isinstance(value, str)
-            or not value.startswith("/dev/")
+            or not md_path_re.fullmatch(value)
             or ".." in Path(value).parts
             or os.path.normpath(value) != value
         ):
             return False
-    return os.path.realpath(stored) == os.path.realpath(selected)
+    if (
+        not isinstance(expected_uuid, str)
+        or not re.fullmatch(r"[A-Fa-f0-9-]{8,64}", expected_uuid)
+        or not isinstance(raid_arrays, list)
+    ):
+        return False
+
+    selected_device = os.path.realpath(selected)
+    selected_arrays = [
+        item for item in raid_arrays
+        if isinstance(item, dict)
+        and isinstance(item.get("device"), str)
+        and md_path_re.fullmatch(item["device"])
+        and ".." not in Path(item["device"]).parts
+        and os.path.normpath(item["device"]) == item["device"]
+        and os.path.realpath(item["device"]) == selected_device
+    ]
+    return len(selected_arrays) == 1 and selected_arrays[0].get("uuid") == expected_uuid
 
 
 @app.post("/api/raid/unmount")
@@ -941,7 +964,12 @@ def unmount_raid_endpoint(data: RaidMount, _: None = Depends(auth)):
         len(managed) != 1
         or managed[0].get("path") != str(expected_root)
         or managed[0].get("type") != "raid"
-        or not managed_raid_device_matches(managed[0].get("device"), data.device)
+        or not managed_raid_device_matches(
+                managed[0].get("device"),
+                data.device,
+                data.expected_uuid,
+                read_disk_inventory().get("raid_arrays"),
+            )
     ):
         raise HTTPException(409, "Managed RAID identity does not match the selected array")
     blocked = shares_using_managed_disk(load_state(), storage_id, expected_root)

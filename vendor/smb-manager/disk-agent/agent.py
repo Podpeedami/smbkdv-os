@@ -376,27 +376,105 @@ def validate_raid_spec(data):
     return level, name, validated
 
 
+def resolve_raid_device(array_name, sys_block=Path("/sys/block"), dev_root=Path("/dev")):
+    """Resolve an mdadm array name to its actual kernel block device via MD UUID."""
+    scan = command([MDADM, "--detail", "--scan"], timeout=15)
+    candidates = []
+
+    for line in scan.splitlines():
+        fields = line.split()
+        if len(fields) < 2 or fields[0] != "ARRAY":
+            continue
+
+        metadata = {}
+        for field in fields[2:]:
+            if "=" in field:
+                key, value = field.split("=", 1)
+                metadata[key] = value
+
+        # Fall back to the ARRAY path when mdadm omits name=.
+        path_name = fields[1].rsplit("/", 1)[-1]
+        md_name = metadata.get("name", path_name).rsplit(":", 1)[-1]
+        md_uuid = metadata.get("UUID", "").replace(":", "").lower()
+        if md_name == array_name and md_uuid:
+            candidates.append(md_uuid)
+
+    candidates = list(dict.fromkeys(candidates))
+    if len(candidates) != 1:
+        raise AgentError(500, "Unable to identify the new RAID array by MD UUID")
+
+    expected_uuid = candidates[0]
+    matches = []
+
+    for uuid_file in sys_block.glob("md*/md/uuid"):
+        try:
+            actual_uuid = uuid_file.read_text(encoding="ascii").strip().replace(":", "").lower()
+        except OSError:
+            continue
+
+        if actual_uuid != expected_uuid:
+            continue
+
+        device = dev_root / uuid_file.parents[1].name
+        device = Path(canonical(str(device)))
+
+        if (
+            device.parent == dev_root
+            and device.name.startswith("md")
+            and device.name[2:].isdigit()
+            and device.exists()
+            and stat.S_ISBLK(device.stat().st_mode)
+        ):
+            matches.append(str(device))
+
+    matches = list(dict.fromkeys(matches))
+    if len(matches) != 1:
+        raise AgentError(500, "Unable to resolve the new RAID UUID to one block device")
+
+    return matches[0]
+
+
+
 def _write_mdadm_array_config(array_path):
     scan = command([MDADM, "--detail", "--scan"], timeout=15)
+    array_name = Path(array_path).name
+
+    def matches_name(line):
+        fields = line.split()
+        if len(fields) < 2 or fields[0] != "ARRAY":
+            return False
+        metadata = dict(
+            field.split("=", 1) for field in fields[2:] if "=" in field
+        )
+        scanned_name = metadata.get("name", fields[1].rsplit("/", 1)[-1])
+        return scanned_name.rsplit(":", 1)[-1] == array_name
+
     entries = [
         line.strip() for line in scan.splitlines()
-        if line.strip().startswith("ARRAY ")
-        and len(line.split()) >= 2
-        and line.split()[1] == array_path
-        and "UUID=" in line
+        if matches_name(line) and "UUID=" in line
     ]
     if len(entries) != 1:
         raise AgentError(500, "Unable to identify the new RAID array in mdadm scan output")
+
+    entry_fields = entries[0].split()
+    entry_uuid = next(
+        field.split("=", 1)[1] for field in entry_fields[2:]
+        if field.startswith("UUID=")
+    )
     MDADM_CONF.parent.mkdir(parents=True, exist_ok=True)
     if MDADM_CONF.is_symlink():
         raise AgentError(503, "mdadm configuration must not be a symbolic link")
     existing = MDADM_CONF.read_text(encoding="utf-8") if MDADM_CONF.exists() else ""
     if any(
         len(fields := line.split()) >= 2 and fields[0] == "ARRAY"
-        and fields[1] == array_path
+        and (
+            any(field == f"UUID={entry_uuid}" for field in fields[2:])
+            or matches_name(line)
+        )
         for line in existing.splitlines()
     ):
         raise AgentError(409, "RAID array is already registered in mdadm.conf")
+
     updated = existing
     if updated and not updated.endswith("\n"):
         updated += "\n"
@@ -771,12 +849,11 @@ def create_raid_array(data):
     mdadm_args = build_mdadm_create_args(level, name, paths)
     command([*mdadm_args, *paths], timeout=300)
     command([UDEVADM, "settle", "--timeout=30"], timeout=35)
-    if not os.path.exists(array_path) or not stat.S_ISBLK(os.stat(array_path).st_mode):
-        raise AgentError(500, "RAID array was created but its block device did not appear")
+    resolved_array_path = resolve_raid_device(name)
     _write_mdadm_array_config(array_path)
 
-    command([MKFS_EXT4, "-F", "-L", f"SMB-RAID-{name}", array_path], timeout=300)
-    uuid = command([BLKID, "-s", "UUID", "-o", "value", array_path], timeout=10)
+    command([MKFS_EXT4, "-F", "-L", f"SMB-RAID-{name}", resolved_array_path], timeout=300)
+    uuid = command([BLKID, "-s", "UUID", "-o", "value", resolved_array_path], timeout=10)
     if not UUID_RE.fullmatch(uuid):
         raise AgentError(500, "Unable to verify the new RAID filesystem UUID")
     target = MOUNT_ROOT / uuid
@@ -815,7 +892,7 @@ def create_raid_array(data):
 
     return {
         "ok": True,
-        "device": canonical(array_path),
+        "device": resolved_array_path,
         "serial": None,
         "size": (min if level == "raid1" else sum)(int(item.get("size") or 0) for item in devices),
         "raid_level": level,

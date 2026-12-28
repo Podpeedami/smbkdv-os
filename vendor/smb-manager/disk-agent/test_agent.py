@@ -200,6 +200,99 @@ class StaleMdDeviceNodeTests(unittest.TestCase):
             agent.cleanup_stale_md_device_nodes(self.dev, self.root / "missing")
 
 
+class RaidDeviceResolutionTests(unittest.TestCase):
+    def test_resolves_missing_alias_using_mdadm_uuid(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sys_block = root / "sys" / "block"
+            dev_root = root / "dev"
+            uuid_file = sys_block / "md127" / "md" / "uuid"
+            uuid_file.parent.mkdir(parents=True)
+            dev_root.mkdir()
+            uuid_file.write_text("5a6ee63d:0aca6923:cc8b0842:c1279e7f\n")
+            device = dev_root / "md127"
+            device.touch()
+
+            scan = (
+                "ARRAY /dev/md/smbkdv:data metadata=1.2 "
+                "name=smbkdv:data UUID=5a6ee63d:0aca6923:cc8b0842:c1279e7f"
+            )
+
+            with patch.object(agent, "command", return_value=scan):
+                with patch.object(agent.stat, "S_ISBLK", return_value=True):
+                    result = agent.resolve_raid_device(
+                        "data", sys_block=sys_block, dev_root=dev_root
+                    )
+
+            self.assertEqual(result, str(device))
+
+    def test_rejects_missing_sysfs_uuid_match(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sys_block = root / "sys" / "block"
+            dev_root = root / "dev"
+            uuid_file = sys_block / "md127" / "md" / "uuid"
+            uuid_file.parent.mkdir(parents=True)
+            dev_root.mkdir()
+            uuid_file.write_text("11111111:22222222:33333333:44444444\n")
+
+            scan = (
+                "ARRAY /dev/md/smbkdv:data metadata=1.2 "
+                "name=smbkdv:data UUID=5a6ee63d:0aca6923:cc8b0842:c1279e7f"
+            )
+
+            with patch.object(agent, "command", return_value=scan):
+                with self.assertRaisesRegex(agent.AgentError, "one block device"):
+                    agent.resolve_raid_device(
+                        "data", sys_block=sys_block, dev_root=dev_root
+                    )
+
+    def test_rejects_ambiguous_mdadm_name(self):
+        scan = "\n".join([
+            "ARRAY /dev/md127 metadata=1.2 name=host:data UUID=11111111:22222222:33333333:44444444",
+            "ARRAY /dev/md128 metadata=1.2 name=other:data UUID=55555555:66666666:77777777:88888888",
+        ])
+        with patch.object(agent, "command", return_value=scan):
+            with self.assertRaisesRegex(agent.AgentError, "by MD UUID"):
+                agent.resolve_raid_device("data")
+
+
+
+
+class MdadmArrayConfigTests(unittest.TestCase):
+    def test_writes_real_newline_and_rejects_duplicate(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "mdadm.conf"
+            scan = (
+                "ARRAY /dev/md/smbkdv:data metadata=1.2 "
+                "name=smbkdv:data UUID=5a6ee63d:0aca6923:cc8b0842:c1279e7f"
+            )
+
+            with patch.object(agent, "MDADM_CONF", config):
+                with patch.object(agent, "command", return_value=scan):
+                    agent._write_mdadm_array_config("/dev/md/data")
+
+                    content = config.read_text(encoding="utf-8")
+                    self.assertTrue(content.endswith("\n"))
+                    self.assertNotIn("\\n", content)
+                    self.assertEqual(len(content.splitlines()), 1)
+                    self.assertIn("UUID=5a6ee63d:0aca6923:cc8b0842:c1279e7f", content)
+
+                    with self.assertRaisesRegex(agent.AgentError, "already registered"):
+                        agent._write_mdadm_array_config("/dev/md/data")
+
+                    self.assertEqual(config.read_text(encoding="utf-8"), content)
+
+
 class RaidValidationTests(unittest.TestCase):
     def test_mdadm_create_uses_posix_compatible_array_name(self):
         args = agent.build_mdadm_create_args(
@@ -301,6 +394,78 @@ class RaidCreationOrderingTests(unittest.TestCase):
         self.assertNotIn("SGDISK", source)
         self.assertIn("build_mdadm_create_args(level, name, paths)", source)
         self.assertIn("command([*mdadm_args, *paths], timeout=300)", source)
+
+
+class RaidResolvedDeviceUseTests(unittest.TestCase):
+    def test_create_uses_resolved_device_for_mkfs_blkid_and_result(self):
+        import tempfile
+        from contextlib import ExitStack
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mount_root = root / "mounts"
+            mount_root.mkdir()
+            fstab = root / "fstab"
+            fstab.write_text("")
+            mdadm_conf = root / "mdadm.conf"
+            calls = []
+            filesystem_uuid = "12345678-1234-1234-1234-123456789abc"
+
+            def fake_command(args, timeout=30):
+                calls.append(args)
+                if args[0] == agent.BLKID:
+                    return filesystem_uuid
+                if args[0] == agent.SYSTEMD_ESCAPE:
+                    return "test.mount"
+                return ""
+
+            devices = [
+                {"path": "/dev/sdb", "size": 100},
+                {"path": "/dev/sdc", "size": 100},
+            ]
+
+            with ExitStack() as stack:
+                for name, value in (
+                    ("MOUNT_ROOT", mount_root),
+                    ("FSTAB", fstab),
+                    ("MDADM_CONF", mdadm_conf),
+                ):
+                    stack.enter_context(patch.object(agent, name, value))
+
+                for name in (
+                    "ensure_mdadm_available",
+                    "ensure_raid_kernel_support",
+                    "cleanup_stale_md_device_nodes",
+                    "_write_mdadm_array_config",
+                ):
+                    stack.enter_context(patch.object(agent, name))
+
+                stack.enter_context(patch.object(
+                    agent, "validate_raid_spec",
+                    return_value=("raid1", "data", devices),
+                ))
+                stack.enter_context(patch.object(
+                    agent, "resolve_raid_device", return_value="/dev/md127"
+                ))
+                stack.enter_context(patch.object(agent, "command", side_effect=fake_command))
+                stack.enter_context(patch("os.path.isfile", return_value=True))
+                stack.enter_context(patch("os.path.exists", return_value=False))
+                stack.enter_context(patch("os.access", return_value=True))
+
+                result = agent.create_raid_array({
+                    "level": "raid1",
+                    "name": "data",
+                    "confirm": "CREATE RAID1 data",
+                })
+
+            mkfs = next(args for args in calls if args[0] == agent.MKFS_EXT4)
+            blkid = next(args for args in calls if args[0] == agent.BLKID)
+
+            self.assertEqual(mkfs[-1], "/dev/md127")
+            self.assertEqual(blkid[-1], "/dev/md127")
+            self.assertEqual(result["device"], "/dev/md127")
+            self.assertEqual(result["uuid"], filesystem_uuid)
 
 
 class RaidManagementCommandTests(unittest.TestCase):

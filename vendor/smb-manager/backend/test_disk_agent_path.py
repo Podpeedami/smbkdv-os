@@ -33,7 +33,8 @@ IDENTITY_FUNCTION = next(
     if isinstance(node, ast.FunctionDef)
     and node.name == "managed_raid_device_matches"
 )
-IDENTITY_NAMESPACE = {"os": os, "Path": Path}
+import re
+IDENTITY_NAMESPACE = {"os": os, "Path": Path, "re": re}
 exec(
     compile(ast.Module(body=[IDENTITY_FUNCTION], type_ignores=[]), str(SOURCE), "exec"),
     IDENTITY_NAMESPACE,
@@ -42,24 +43,58 @@ managed_raid_device_matches = IDENTITY_NAMESPACE["managed_raid_device_matches"]
 
 
 class ManagedRaidDeviceIdentityTests(unittest.TestCase):
-    def test_accepts_legacy_mdadm_alias_for_same_device(self):
+    UUID = "b273ee32-178b-4ab2-be4b-457fe6b3af95"
+
+    def setUp(self):
+        self.arrays = [{"device": "/dev/md127", "uuid": self.UUID}]
+
+    def test_accepts_stale_registered_path_when_live_uuid_matches(self):
+        realpaths = {"/dev/md/data": "/dev/md/data", "/dev/md127": "/dev/md127"}
+        with mock.patch("os.path.realpath", side_effect=lambda path: realpaths[path]):
+            self.assertTrue(managed_raid_device_matches(
+                "/dev/md/data", "/dev/md127", self.UUID, self.arrays
+            ))
+
+    def test_accepts_mdadm_alias_for_current_inventory_device(self):
         realpaths = {
             "/dev/md/smbkdv:data": "/dev/md127",
             "/dev/md127": "/dev/md127",
         }
         with mock.patch("os.path.realpath", side_effect=lambda path: realpaths[path]):
             self.assertTrue(managed_raid_device_matches(
-                "/dev/md/smbkdv:data", "/dev/md127"
+                "/dev/md/data", "/dev/md/smbkdv:data", self.UUID, self.arrays
             ))
 
-    def test_rejects_different_devices(self):
-        with mock.patch("os.path.realpath", side_effect=lambda path: path):
-            self.assertFalse(managed_raid_device_matches("/dev/md126", "/dev/md127"))
+    def test_rejects_wrong_filesystem_uuid(self):
+        self.assertFalse(managed_raid_device_matches(
+            "/dev/md/data", "/dev/md127",
+            "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", self.arrays
+        ))
 
-    def test_rejects_paths_outside_dev_or_with_traversal(self):
-        self.assertFalse(managed_raid_device_matches("/etc/passwd", "/dev/md127"))
-        self.assertFalse(managed_raid_device_matches("/dev/../etc/passwd", "/dev/md127"))
-        self.assertFalse(managed_raid_device_matches(None, "/dev/md127"))
+    def test_rejects_device_missing_from_live_inventory(self):
+        self.assertFalse(managed_raid_device_matches(
+            "/dev/md/data", "/dev/md126", self.UUID, self.arrays
+        ))
+
+    def test_rejects_ambiguous_inventory_identity(self):
+        ambiguous = self.arrays + [{"device": "/dev/md127", "uuid": self.UUID}]
+        self.assertFalse(managed_raid_device_matches(
+            "/dev/md/data", "/dev/md127", self.UUID, ambiguous
+        ))
+
+    def test_rejects_invalid_paths_and_inventory(self):
+        self.assertFalse(managed_raid_device_matches(
+            "/etc/passwd", "/dev/md127", self.UUID, self.arrays
+        ))
+        self.assertFalse(managed_raid_device_matches(
+            "/dev/../etc/passwd", "/dev/md127", self.UUID, self.arrays
+        ))
+        self.assertFalse(managed_raid_device_matches(
+            None, "/dev/md127", self.UUID, self.arrays
+        ))
+        self.assertFalse(managed_raid_device_matches(
+            "/dev/md/data", "/dev/md127", self.UUID, None
+        ))
 
 
 if __name__ == "__main__":

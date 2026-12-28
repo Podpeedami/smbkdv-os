@@ -88,6 +88,19 @@ class RaidCreate(BaseModel):
     confirm: str
 
 
+class RaidMount(BaseModel):
+    device: str
+    expected_uuid: str = Field(min_length=8, max_length=64)
+
+
+class RaidReplace(BaseModel):
+    array: str
+    expected_array_uuid: str = Field(min_length=8, max_length=64)
+    old_member: str | None = None
+    new_disk: RaidDisk
+    confirm: str
+
+
 class GroupCreate(BaseModel):
     name: str
 
@@ -261,8 +274,8 @@ def reformat_host_disk(data):
 
 def disk_agent_request_path(operation):
     """Return the host disk-agent HTTP path for a supported operation."""
-    if operation == "raid/create":
-        return "/v1/raid/create"
+    if operation in {"raid/create", "raid/mount", "raid/unmount", "raid/replace"}:
+        return f"/v1/{operation}"
     return f"/v1/disks/{operation}"
 
 
@@ -889,6 +902,46 @@ def create_raid_endpoint(data: RaidCreate, _: None = Depends(auth)):
     result = call_disk_agent("raid/create", payload, timeout=900)
     save_managed_storage(result)
     return {**result, "storage_id": f"disk-{result['uuid']}"}
+
+
+@app.post("/api/raid/mount")
+def mount_raid_endpoint(data: RaidMount, _: None = Depends(auth)):
+    result = call_disk_agent("raid/mount", data.model_dump(), timeout=180)
+    save_managed_storage(result)
+    return {**result, "storage_id": f"disk-{result['uuid']}"}
+
+
+@app.post("/api/raid/unmount")
+def unmount_raid_endpoint(data: RaidMount, _: None = Depends(auth)):
+    storage_id = f"disk-{data.expected_uuid}"
+    expected_root = MANAGED_MOUNT_ROOT / data.expected_uuid
+    try:
+        records = json.loads(STORAGE_ROOTS_FILE.read_text())
+    except FileNotFoundError as exc:
+        raise HTTPException(409, "Selected RAID is not registered as managed storage") from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, "Unable to read storage configuration") from exc
+    if not isinstance(records, list):
+        raise HTTPException(500, "Storage configuration has an unsupported format")
+    managed = [item for item in records if isinstance(item, dict) and item.get("uuid") == data.expected_uuid]
+    if len(managed) != 1 or managed[0].get("path") != str(expected_root) or managed[0].get("device") != data.device or managed[0].get("type") != "raid":
+        raise HTTPException(409, "Managed RAID identity does not match the selected array")
+    blocked = shares_using_managed_disk(load_state(), storage_id, expected_root)
+    if blocked:
+        raise HTTPException(409, "Remove SMB shares using this RAID first: " + ", ".join(blocked))
+    ensure_no_active_smb_clients()
+    result = call_disk_agent("raid/unmount", data.model_dump(), timeout=180)
+    records = [item for item in records if not (isinstance(item, dict) and item.get("uuid") == data.expected_uuid)]
+    STORAGE_ROOTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = STORAGE_ROOTS_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(records, ensure_ascii=False, indent=2))
+    temporary.replace(STORAGE_ROOTS_FILE)
+    return result
+
+
+@app.post("/api/raid/replace")
+def replace_raid_member_endpoint(data: RaidReplace, _: None = Depends(auth)):
+    return call_disk_agent("raid/replace", data.model_dump(), timeout=600)
 
 
 @app.post("/api/disks/prepare")

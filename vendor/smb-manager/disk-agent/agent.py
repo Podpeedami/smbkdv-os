@@ -106,13 +106,33 @@ def raid_inventory():
         except AgentError:
             uuid = ""
         target = MOUNT_ROOT / uuid if uuid and UUID_RE.fullmatch(uuid) else None
+        member_count = int(values.get("MD_DEVICES", "0") or 0)
+        members = []
+        for index in range(member_count):
+            member_path = values.get(f"MD_DEVICE_{index}_DEV", "")
+            if member_path and not DEVICE_RE.fullmatch(member_path):
+                member_path = ""
+            members.append({
+                "device": member_path,
+                "role": values.get(f"MD_DEVICE_{index}_ROLE", ""),
+                "state": values.get(f"MD_DEVICE_{index}_STATE", "missing"),
+            })
+        sysfs_md = Path("/sys/block") / Path(canonical(device)).name / "md"
+        try:
+            degraded = int((sysfs_md / "degraded").read_text(encoding="ascii").strip())
+        except (OSError, ValueError):
+            degraded = None
         arrays.append({
             "device": device,
             "name": values.get("MD_NAME", "").split(":", 1)[-1],
             "level": values.get("MD_LEVEL", ""),
+            "array_uuid": values.get("MD_UUID", ""),
             "uuid": uuid,
             "state": values.get("MD_STATE", "unknown"),
-            "raid_devices": int(values.get("MD_DEVICES", "0") or 0),
+            "raid_devices": member_count,
+            "degraded": degraded,
+            "members": members,
+            "mounted": bool(target and os.path.ismount(target)),
             "mountpoints": [str(target)] if target and os.path.ismount(target) else [],
         })
     return arrays
@@ -445,6 +465,236 @@ def ensure_raid_kernel_support(level, modprobe=MODPROBE, mdstat_path=Path("/proc
             503,
             f"Kernel RAID personality {personality} is not active; disks were not modified",
         )
+
+
+def build_mdadm_online_replace_commands(array_path, old_member, new_member):
+    """Add the new disk as a spare before asking mdadm to replace the active member."""
+    return [
+        build_mdadm_add_args(array_path, new_member),
+        build_mdadm_replace_args(array_path, old_member, new_member),
+    ]
+
+
+def build_mdadm_add_args(array_path, new_member):
+    """Build the mdadm command that adds a replacement to a degraded mirror."""
+    return [MDADM, "--manage", array_path, "--add", new_member]
+
+
+def build_mdadm_replace_args(array_path, old_member, new_member):
+    """Build an online RAID1 member replacement without stopping the array."""
+    return [
+        MDADM, "--manage", array_path,
+        "--replace", old_member, "--with", new_member,
+    ]
+
+
+def _raid_mount_identity(data):
+    array_path = data.get("device")
+    expected_uuid = data.get("expected_uuid")
+    if not isinstance(array_path, str) or not DEVICE_RE.fullmatch(array_path):
+        raise AgentError(400, "Invalid RAID device path")
+    if not os.path.exists(array_path) or not stat.S_ISBLK(os.stat(array_path).st_mode):
+        raise AgentError(404, "RAID block device was not found")
+    if not isinstance(expected_uuid, str) or not UUID_RE.fullmatch(expected_uuid):
+        raise AgentError(400, "Invalid RAID filesystem UUID")
+    actual_uuid = command([BLKID, "-s", "UUID", "-o", "value", array_path], timeout=10)
+    actual_type = command([BLKID, "-s", "TYPE", "-o", "value", array_path], timeout=10)
+    if actual_uuid != expected_uuid or actual_type != "ext4":
+        raise AgentError(409, "RAID filesystem identity changed; refresh inventory")
+    detail = command([MDADM, "--detail", "--export", array_path], timeout=15)
+    values = dict(line.split("=", 1) for line in detail.splitlines() if "=" in line)
+    if not values.get("MD_UUID") or values.get("MD_LEVEL") not in {"raid0", "raid1"}:
+        raise AgentError(409, "Selected device is not a supported active RAID array")
+    target = MOUNT_ROOT / expected_uuid
+    if target.parent != MOUNT_ROOT or target.name != expected_uuid or target.is_symlink():
+        raise AgentError(409, "Managed RAID mountpoint is invalid")
+    return array_path, expected_uuid, target, values
+
+
+def _replace_fstab_lines(lines, entry, remove):
+    matches = [
+        line for line in lines
+        if line.strip() and not line.lstrip().startswith("#")
+        and (line.split()[0] == entry.split()[0]
+             or (len(line.split()) > 1 and line.split()[1] == entry.split()[1]))
+    ]
+    if remove:
+        if matches != [entry]:
+            raise AgentError(409, "Expected exactly one managed RAID fstab entry; refusing operation")
+        return [line for line in lines if line != entry]
+    if matches and matches != [entry]:
+        raise AgentError(409, "Conflicting fstab entry exists for this RAID filesystem")
+    return lines if matches else lines + [entry]
+
+
+def _write_fstab_lines(lines):
+    fd, temp_name = tempfile.mkstemp(prefix=".fstab.raid.", dir=str(FSTAB.parent))
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write("\\n".join(lines).rstrip("\\n") + "\\n")
+            output.flush()
+            os.fsync(output.fileno())
+        os.chmod(temp, stat.S_IMODE(FSTAB.stat().st_mode))
+        os.replace(temp, FSTAB)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def manage_raid_mount(data, mount):
+    array_path, expected_uuid, target, values = _raid_mount_identity(data)
+    if not MOUNT_ROOT.is_dir() or not os.access(MOUNT_ROOT, os.W_OK):
+        raise AgentError(503, "Dedicated mount root is not writable")
+    if not FSTAB.is_file() or not os.access(FSTAB, os.W_OK):
+        raise AgentError(503, "System fstab is not writable")
+    entry = f"UUID={expected_uuid} {target} ext4 noauto,nofail,x-systemd.device-timeout=30 0 2"
+    try:
+        lines = FSTAB.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise AgentError(503, "Unable to read fstab") from exc
+    unit_name = command([SYSTEMD_ESCAPE, "--path", "--suffix=mount", str(target)], timeout=10)
+
+    if mount:
+        if os.path.ismount(target):
+            return {"ok": True, "device": array_path, "uuid": expected_uuid,
+                    "raid_level": values.get("MD_LEVEL"), "name": f"RAID {values.get('MD_LEVEL', 'raid1')[-1]} — {values.get('MD_NAME', 'data').split(':', 1)[-1]}",
+                    "mountpoint": str(target), "mounted": True, "message": "RAID filesystem is already mounted"}
+        if target.exists() and (target.is_symlink() or any(target.iterdir())):
+            raise AgentError(409, "RAID mountpoint exists and is not an empty managed directory")
+        target.mkdir(parents=True, exist_ok=True)
+        updated = _replace_fstab_lines(lines, entry, False)
+        try:
+            if updated != lines:
+                _write_fstab_lines(updated)
+            command([SYSTEMCTL, "daemon-reload"], timeout=30)
+            command([SYSTEMCTL, "start", unit_name], timeout=120)
+            if not os.path.ismount(target):
+                raise AgentError(503, "RAID mount unit started but filesystem is not mounted")
+            source = command([FINDMNT, "-n", "-o", "SOURCE", "--mountpoint", str(target)], timeout=10)
+            if canonical(source.split("[", 1)[0]) != canonical(array_path):
+                raise AgentError(409, "Mounted filesystem source does not match the selected RAID array")
+        except Exception:
+            if updated != lines:
+                try:
+                    _write_fstab_lines(lines)
+                    command([SYSTEMCTL, "daemon-reload"], timeout=30)
+                except Exception:
+                    pass
+            raise
+        return {"ok": True, "device": array_path, "uuid": expected_uuid,
+                "raid_level": values.get("MD_LEVEL"), "name": f"RAID {values.get('MD_LEVEL', 'raid1')[-1]} — {values.get('MD_NAME', 'data').split(':', 1)[-1]}",
+                "mountpoint": str(target), "mounted": True, "message": "RAID filesystem mounted"}
+
+    if not os.path.ismount(target):
+        raise AgentError(409, "RAID filesystem is not mounted")
+    source = command([FINDMNT, "-n", "-o", "SOURCE", "--mountpoint", str(target)], timeout=10)
+    if canonical(source.split("[", 1)[0]) != canonical(array_path):
+        raise AgentError(409, "Mountpoint is backed by a different block device")
+    nested = subprocess.run(
+        [FINDMNT, "--raw", "--noheadings", "--output", "TARGET", "--submounts", str(target)],
+        capture_output=True, text=True, timeout=10,
+    )
+    nested_targets = {line.strip() for line in nested.stdout.splitlines() if line.strip()}
+    if nested.returncode != 0 or nested_targets != {str(target)}:
+        raise AgentError(409, "Nested mounts exist below the RAID mountpoint")
+    updated = _replace_fstab_lines(lines, entry, True)
+    command([SYSTEMCTL, "stop", unit_name], timeout=120)
+    if os.path.ismount(target):
+        raise AgentError(409, "RAID filesystem is busy; it remains mounted and registered")
+    _write_fstab_lines(updated)
+    command([SYSTEMCTL, "daemon-reload"], timeout=30)
+    try:
+        target.rmdir()
+    except OSError:
+        pass
+    return {"ok": True, "device": array_path, "uuid": expected_uuid,
+            "mountpoint": str(target), "mounted": False, "message": "RAID filesystem unmounted; array and data preserved"}
+
+
+def replace_raid1_member(data):
+    try:
+        ensure_mdadm_available()
+    except RuntimeError as exc:
+        raise AgentError(503, f"RAID dependency unavailable: {exc}") from exc
+    array_path = data.get("array")
+    expected_array_uuid = data.get("expected_array_uuid")
+    old_member = data.get("old_member")
+    new_disk_data = data.get("new_disk")
+    if not isinstance(array_path, str) or not DEVICE_RE.fullmatch(array_path) or not os.path.exists(array_path):
+        raise AgentError(404, "RAID array device was not found")
+    detail = command([MDADM, "--detail", "--export", array_path], timeout=15)
+    values = dict(line.split("=", 1) for line in detail.splitlines() if "=" in line)
+    if values.get("MD_UUID") != expected_array_uuid:
+        raise AgentError(409, "RAID array identity changed; refresh inventory")
+    if values.get("MD_LEVEL") != "raid1" or int(values.get("MD_DEVICES", "0") or 0) != 2:
+        raise AgentError(409, "Online replacement is supported only for two-disk RAID1 mirrors")
+    if old_member is not None and (not isinstance(old_member, str) or not DEVICE_RE.fullmatch(old_member)):
+        raise AgentError(400, "Invalid RAID member path")
+    members = []
+    for index in range(2):
+        member_path = values.get(f"MD_DEVICE_{index}_DEV", "")
+        role = values.get(f"MD_DEVICE_{index}_ROLE", "")
+        state = values.get(f"MD_DEVICE_{index}_STATE", "")
+        if member_path:
+            members.append({"device": member_path, "role": role, "state": state})
+    old_matches = [
+        item for item in members
+        if old_member and canonical(item["device"]) == canonical(old_member)
+    ]
+    md_name = Path(canonical(array_path)).name
+    sysfs_md = Path("/sys/block") / md_name / "md"
+    try:
+        degraded = int((sysfs_md / "degraded").read_text(encoding="ascii").strip())
+    except (OSError, ValueError) as exc:
+        raise AgentError(503, "Unable to verify degraded RAID state; refusing replacement") from exc
+    if old_member:
+        if len(old_matches) != 1:
+            raise AgentError(409, "Selected member is no longer part of this RAID1 array")
+        old_state = old_matches[0]["state"].lower()
+        if not old_state:
+            raise AgentError(409, "Selected member state is unknown; refusing replacement")
+        if degraded > 0 and not any(flag in old_state for flag in ("faulty", "removed")):
+            raise AgentError(409, "RAID1 is degraded; add a disk to the missing slot instead of replacing the surviving member")
+    elif degraded < 1:
+        raise AgentError(409, "The RAID1 mirror is not degraded; select an existing member to replace")
+    if not isinstance(new_disk_data, dict):
+        raise AgentError(400, "Replacement disk identity is required")
+    new_disk = validate_target(new_disk_data)
+    new_path = new_disk["path"]
+    if any(canonical(item["device"]) == canonical(new_path) for item in members):
+        raise AgentError(409, "Replacement disk is already a member of this array")
+    if new_disk.get("children") or new_disk.get("fstype") or new_disk.get("uuid") or new_disk.get("label") or new_disk.get("pttype"):
+        raise AgentError(409, "Replacement disk must be blank and have no partitions or filesystem signatures")
+    component_size_path = sysfs_md / "component_size"
+    try:
+        required_bytes = int(component_size_path.read_text(encoding="ascii").strip()) * 512
+    except (OSError, ValueError) as exc:
+        raise AgentError(503, "Unable to verify RAID component size; refusing replacement") from exc
+    if int(new_disk.get("size") or 0) < required_bytes:
+        raise AgentError(409, "Replacement disk is smaller than the RAID member size")
+    if old_member:
+        phrase = f"REPLACE {old_member} WITH {new_path}"
+        if data.get("confirm") != phrase:
+            raise AgentError(400, f"Confirmation must exactly match: {phrase}")
+        if "faulty" in old_state or "removed" in old_state:
+            command([MDADM, "--manage", array_path, "--remove", old_member], timeout=60)
+            command(build_mdadm_add_args(array_path, new_path), timeout=120)
+        else:
+            add_args, replace_args = build_mdadm_online_replace_commands(array_path, old_member, new_path)
+            command(add_args, timeout=120)
+            command(replace_args, timeout=300)
+    else:
+        phrase = f"ADD {new_path} TO {array_path}"
+        if data.get("confirm") != phrase:
+            raise AgentError(400, f"Confirmation must exactly match: {phrase}")
+        command([MDADM, "--manage", array_path, "--add", new_path], timeout=120)
+    command([UDEVADM, "settle", "--timeout=30"], timeout=35)
+    return {
+        "ok": True, "array": array_path, "old_member": old_member or None,
+        "new_member": new_path, "serial": new_disk.get("serial"),
+        "status": "rebuilding",
+        "message": "Replacement accepted; RAID1 resynchronization is in progress",
+    }
 
 
 def create_raid_array(data):
@@ -1006,7 +1256,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(503, {"error": "inventory_failed", "message": str(exc)})
 
     def do_POST(self):
-        if self.path not in {"/v1/disks/prepare", "/v1/disks/reformat", "/v1/disks/mount-existing", "/v1/disks/unmount", "/v1/raid/create"}:
+        if self.path not in {"/v1/disks/prepare", "/v1/disks/reformat", "/v1/disks/mount-existing", "/v1/disks/unmount", "/v1/raid/create", "/v1/raid/mount", "/v1/raid/unmount", "/v1/raid/replace"}:
             self.send_error(404)
             return
         try:
@@ -1021,8 +1271,17 @@ class Handler(BaseHTTPRequestHandler):
                     fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError as exc:
                     raise AgentError(409, "Another disk operation is already running") from exc
-                operation = {"/v1/disks/reformat": reformat_disk, "/v1/disks/mount-existing": mount_existing_disk, "/v1/disks/unmount": unmount_existing_disk, "/v1/raid/create": create_raid_array}.get(self.path, prepare_disk)
-                self.send_json(200, operation(data))
+                operations = {
+                    "/v1/disks/reformat": reformat_disk,
+                    "/v1/disks/mount-existing": mount_existing_disk,
+                    "/v1/disks/unmount": unmount_existing_disk,
+                    "/v1/raid/create": create_raid_array,
+                    "/v1/raid/mount": lambda payload: manage_raid_mount(payload, True),
+                    "/v1/raid/unmount": lambda payload: manage_raid_mount(payload, False),
+                    "/v1/raid/replace": replace_raid1_member,
+                }
+                result = operations.get(self.path, prepare_disk)(data)
+                self.send_json(200, result)
         except AgentError as exc:
             self.send_json(exc.status, {"error": "disk_operation_failed", "message": str(exc)})
         except (OSError, ValueError, subprocess.SubprocessError) as exc:

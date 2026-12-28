@@ -117,16 +117,15 @@ def add_file(archive, source, name):
 
 
 def disk_agent_payload_entries():
-    """Files safe to include when bootstrapping from older OTA helpers.
-
-    The systemd unit is intentionally omitted: pre-0.1.21 helpers reject
-    that archive path before they can install the helper containing its
-    allowlist entry. The unit is already installed on supported NAS systems.
-    """
+    """Disk-agent files shipped together so code and sandbox policy stay in sync."""
     return (
         (
             ROOT / "vendor/smb-manager/disk-agent/agent.py",
             "disk-agent/agent.py",
+        ),
+        (
+            ROOT / "vendor/smb-manager/disk-agent/smb-disk-agent.service",
+            "disk-agent/smb-disk-agent.service",
         ),
     )
 
@@ -195,6 +194,7 @@ def build_release(version, private_key, public_key, output_dir):
             dashboard / "index.html",
             ROOT / "vendor/smb-manager/backend/app/main.py",
             ROOT / "vendor/smb-manager/disk-agent/agent.py",
+            ROOT / "vendor/smb-manager/disk-agent/smb-disk-agent.service",
             ROOT / "network-agent/agent.py",
             ROOT / "network-config-agent/agent.py",
             ROOT / "systemd/smbkdv-updater-self-update.service",

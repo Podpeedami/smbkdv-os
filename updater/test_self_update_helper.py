@@ -25,6 +25,12 @@ class SelfUpdateHelperTests(unittest.TestCase):
             HELPER.safe_destination("disk-agent/smb-disk-agent.service"),
             "etc/systemd/system/smb-disk-agent.service",
         )
+        self.assertEqual(
+            HELPER.safe_destination(
+                "updater/smbkdv-updater-self-update.service"
+            ),
+            "etc/systemd/system/smbkdv-updater-self-update.service",
+        )
 
     def test_dashboard_assets_are_confined_to_asset_directory(self):
         self.assertEqual(

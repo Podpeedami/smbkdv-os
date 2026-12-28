@@ -35,6 +35,7 @@ EXACT = {
     "updater/apply.py": "opt/smbkdv-updater/updater/apply.py",
     "updater/daemon.py": "opt/smbkdv-updater/updater/daemon.py",
     "updater/self_update_helper.py": "usr/libexec/smbkdv-updater-helper",
+    "updater/smbkdv-updater-self-update.service": "etc/systemd/system/smbkdv-updater-self-update.service",
 }
 ASSET_PREFIX = "dashboard/smb-manager-ui/assets/"
 ASSET_DEST = "opt/smbkdv-dashboard/smb-manager-ui/assets/"
@@ -156,6 +157,14 @@ def atomic_copy(source: Path, destination: Path) -> None:
 def restart(services: list[str]) -> None:
     import urllib.error
     import urllib.request
+
+    if services:
+        result = subprocess.run(
+            ["/usr/bin/systemctl", "daemon-reload"],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if result.returncode:
+            raise HelperError("systemctl daemon-reload failed: " + result.stderr[-400:])
 
     for service in services:
         if service not in ALLOWED_SERVICES:

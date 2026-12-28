@@ -56,7 +56,8 @@ class BootstrapRollbackTests(unittest.TestCase):
             source.chmod(0o644)
             target = root / "usr/libexec/smbkdv-updater-helper"
 
-            BOOTSTRAP._copy_atomically(source, target, 0o755)
+            with patch.object(BOOTSTRAP.os, "chown"):
+                BOOTSTRAP._copy_atomically(source, target, 0o755)
 
             self.assertEqual(target.read_text(), "# helper")
             self.assertEqual(target.stat().st_mode & 0o777, 0o755)

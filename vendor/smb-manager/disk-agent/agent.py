@@ -537,6 +537,7 @@ def manage_raid_mount(data, mount):
     if mount:
         if os.path.ismount(target):
             return {"ok": True, "device": array_path, "uuid": expected_uuid,
+                    "raid_level": values.get("MD_LEVEL"), "name": f"RAID {values.get('MD_LEVEL', 'raid1')[-1]} — {values.get('MD_NAME', 'data').split(':', 1)[-1]}",
                     "mountpoint": str(target), "mounted": True, "message": "RAID filesystem is already mounted"}
         if target.exists() and (target.is_symlink() or any(target.iterdir())):
             raise AgentError(409, "RAID mountpoint exists and is not an empty managed directory")
@@ -561,6 +562,7 @@ def manage_raid_mount(data, mount):
                     pass
             raise
         return {"ok": True, "device": array_path, "uuid": expected_uuid,
+                "raid_level": values.get("MD_LEVEL"), "name": f"RAID {values.get('MD_LEVEL', 'raid1')[-1]} — {values.get('MD_NAME', 'data').split(':', 1)[-1]}",
                 "mountpoint": str(target), "mounted": True, "message": "RAID filesystem mounted"}
 
     if not os.path.ismount(target):

@@ -303,5 +303,46 @@ class RaidCreationOrderingTests(unittest.TestCase):
         self.assertIn("command([*mdadm_args, *paths], timeout=300)", source)
 
 
+class RaidManagementCommandTests(unittest.TestCase):
+    def test_builds_online_replace_command_without_stopping_array(self):
+        args = agent.build_mdadm_replace_args(
+            "/dev/md/data", "/dev/sdb", "/dev/sdd"
+        )
+        self.assertEqual(
+            args,
+            [
+                agent.MDADM, "--manage", "/dev/md/data",
+                "--replace", "/dev/sdb", "--with", "/dev/sdd",
+            ],
+        )
+        self.assertNotIn("--stop", args)
+        self.assertNotIn("--fail", args)
+
+    def test_mount_registration_adds_only_managed_entry(self):
+        entry = "UUID=12345678-1234-1234-1234-123456789abc /mnt/smb-manager/12345678-1234-1234-1234-123456789abc ext4 noauto,nofail,x-systemd.device-timeout=30 0 2"
+        original = ["# keep this comment", "UUID=root / ext4 defaults 0 1"]
+        updated = agent._replace_fstab_lines(original, entry, False)
+        self.assertEqual(updated, original + [entry])
+
+    def test_unmount_registration_removes_exact_managed_entry(self):
+        entry = "UUID=12345678-1234-1234-1234-123456789abc /mnt/smb-manager/12345678-1234-1234-1234-123456789abc ext4 noauto,nofail,x-systemd.device-timeout=30 0 2"
+        original = ["# keep this comment", "UUID=root / ext4 defaults 0 1", entry]
+        updated = agent._replace_fstab_lines(original, entry, True)
+        self.assertEqual(updated, original[:2])
+
+    def test_unmount_refuses_modified_fstab_entry(self):
+        entry = "UUID=12345678-1234-1234-1234-123456789abc /mnt/smb-manager/12345678-1234-1234-1234-123456789abc ext4 noauto,nofail,x-systemd.device-timeout=30 0 2"
+        changed = entry.replace("noauto", "defaults")
+        with self.assertRaisesRegex(agent.AgentError, "exactly one managed RAID"):
+            agent._replace_fstab_lines([changed], entry, True)
+
+    def test_mount_refuses_conflicting_uuid_or_mountpoint(self):
+        entry = "UUID=12345678-1234-1234-1234-123456789abc /mnt/smb-manager/12345678-1234-1234-1234-123456789abc ext4 noauto,nofail,x-systemd.device-timeout=30 0 2"
+        changed = entry.replace("noauto", "defaults")
+        with self.assertRaisesRegex(agent.AgentError, "Conflicting fstab"):
+            agent._replace_fstab_lines([changed], entry, False)
+
+
+
 if __name__ == "__main__":
     unittest.main()

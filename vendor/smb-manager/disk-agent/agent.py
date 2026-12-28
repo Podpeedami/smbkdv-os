@@ -640,6 +640,8 @@ def replace_raid1_member(data):
         old_state = old_matches[0]["state"].lower()
         if not old_state:
             raise AgentError(409, "Selected member state is unknown; refusing replacement")
+        if degraded > 0 and not any(flag in old_state for flag in ("faulty", "removed")):
+            raise AgentError(409, "RAID1 is degraded; add a disk to the missing slot instead of replacing the surviving member")
     elif degraded < 1:
         raise AgentError(409, "The RAID1 mirror is not degraded; select an existing member to replace")
     if not isinstance(new_disk_data, dict):

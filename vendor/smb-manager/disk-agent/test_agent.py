@@ -318,6 +318,17 @@ class RaidManagementCommandTests(unittest.TestCase):
         self.assertNotIn("--stop", args)
         self.assertNotIn("--fail", args)
 
+    def test_online_replace_adds_spare_before_replacing_active_member(self):
+        self.assertEqual(
+            agent.build_mdadm_online_replace_commands(
+                "/dev/md/data", "/dev/sdb", "/dev/sdd"
+            ),
+            [
+                [agent.MDADM, "--manage", "/dev/md/data", "--add", "/dev/sdd"],
+                [agent.MDADM, "--manage", "/dev/md/data", "--replace", "/dev/sdb", "--with", "/dev/sdd"],
+            ],
+        )
+
     def test_builds_add_command_for_missing_degraded_member(self):
         self.assertEqual(
             agent.build_mdadm_add_args("/dev/md/data", "/dev/sdd"),

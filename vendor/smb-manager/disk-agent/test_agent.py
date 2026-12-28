@@ -473,7 +473,7 @@ class MountSourceValidationTests(unittest.TestCase):
         def canonical(path):
             return "/dev/md127" if path in {"/dev/md127", "/dev/md/smbkdv:data"} else path
 
-        with patch.object(agent, "command", return_value="/dev/md127\\n/dev/md127") as run:
+        with patch.object(agent, "command", return_value="/dev/md127\n/dev/md127") as run:
             with patch.object(agent, "canonical", side_effect=canonical):
                 self.assertTrue(agent._mountpoint_matches_device(
                     "/mnt/smb-manager/test-uuid", "/dev/md/smbkdv:data"
@@ -492,7 +492,7 @@ class MountSourceValidationTests(unittest.TestCase):
             return "/dev/md127" if path in {"/dev/md127", "/dev/md/smbkdv:data"} else path
 
         with patch.object(
-            agent, "command", return_value="/dev/md127\\n/dev/sdc"
+            agent, "command", return_value="/dev/md127\n/dev/sdc"
         ):
             with patch.object(agent, "canonical", side_effect=canonical):
                 self.assertFalse(agent._mountpoint_matches_device(
@@ -508,7 +508,7 @@ class MountSourceValidationTests(unittest.TestCase):
     def test_strips_filesystem_subdirectory_from_each_source(self):
         with patch.object(
             agent, "command",
-            return_value="/dev/md127[/subdir]\\n/dev/md127[/other]",
+            return_value="/dev/md127[/subdir]\n/dev/md127[/other]",
         ):
             with patch.object(agent, "canonical", return_value="/dev/md127"):
                 self.assertTrue(agent._mountpoint_matches_device(

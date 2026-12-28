@@ -4,7 +4,58 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from updater.build_release import validate_signing_keys, VERSION_RE
+from updater.build_release import (
+    validate_signing_keys, VERSION_RE, disk_agent_payload_entries,
+    updater_payload_entries,
+)
+
+
+
+class BuildReleasePayloadTests(unittest.TestCase):
+    def test_disk_agent_payload_includes_agent_and_matching_systemd_unit(self):
+        entries = disk_agent_payload_entries()
+        archive_names = [archive_name for _, archive_name in entries]
+        root = Path(__file__).resolve().parents[1]
+
+        self.assertEqual(
+            archive_names,
+            ["disk-agent/agent.py", "disk-agent/smb-disk-agent.service"],
+        )
+        self.assertEqual(entries[0][0], root / "vendor/smb-manager/disk-agent/agent.py")
+        self.assertEqual(
+            entries[1][0],
+            root / "vendor/smb-manager/disk-agent/smb-disk-agent.service",
+        )
+        self.assertTrue(all(source.is_file() for source, _ in entries))
+
+
+    def test_updater_payload_includes_self_update_systemd_unit(self):
+        entries = dict(
+            (archive_name, source)
+            for source, archive_name in updater_payload_entries()
+        )
+        archive_name = "updater/smbkdv-updater-self-update.service"
+        self.assertIn(archive_name, entries)
+        self.assertEqual(
+            entries[archive_name],
+            Path(__file__).resolve().parents[1]
+            / "systemd/smbkdv-updater-self-update.service",
+        )
+        self.assertTrue(entries[archive_name].is_file())
+
+    def test_updater_payload_includes_main_updater_systemd_unit(self):
+        entries = dict(
+            (archive_name, source)
+            for source, archive_name in updater_payload_entries()
+        )
+        archive_name = "updater/smbkdv-updater.service"
+        self.assertIn(archive_name, entries)
+        self.assertEqual(
+            entries[archive_name],
+            Path(__file__).resolve().parents[1]
+            / "systemd/smbkdv-updater.service",
+        )
+        self.assertTrue(entries[archive_name].is_file())
 
 
 class BuildReleaseKeyTests(unittest.TestCase):

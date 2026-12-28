@@ -98,6 +98,59 @@ class ReleaseMetadataTests(unittest.TestCase):
             {"manifest.json", "manifest.sig", "smbkdv-update.tar.gz"},
         )
 
+        release["assets"].append({
+            "name": "smbkdv-os-debian13-amd64.iso",
+            "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.1/smbkdv-os-debian13-amd64.iso",
+        })
+        result = parse_release_metadata(release)
+        self.assertNotIn("smbkdv-os-debian13-amd64.iso", result["assets"])
+
+    def test_accepts_known_bootstrap_assets(self):
+        from updater.daemon import parse_release_metadata
+
+        release = {
+            "tag_name": "v0.1.6",
+            "draft": False,
+            "prerelease": False,
+            "assets": [
+                {"name": "manifest.json", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/manifest.json"},
+                {"name": "manifest.sig", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/manifest.sig"},
+                {"name": "smbkdv-update.tar.gz", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/smbkdv-update.tar.gz"},
+                {"name": "smbkdv-bootstrap-0.1.6.tar.gz", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/smbkdv-bootstrap-0.1.6.tar.gz"},
+                {"name": "smbkdv-bootstrap-0.1.6.tar.gz.sha256", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/smbkdv-bootstrap-0.1.6.tar.gz.sha256"},
+            ],
+        }
+
+        result = parse_release_metadata(release)
+        self.assertEqual(result["version"], "0.1.6")
+        self.assertEqual(
+            set(result["assets"]),
+            {"manifest.json", "manifest.sig", "smbkdv-update.tar.gz"},
+        )
+
+    def test_rejects_unknown_extra_asset(self):
+        from updater.daemon import parse_release_metadata
+
+        release = {
+            "tag_name": "v0.1.6",
+            "draft": False,
+            "prerelease": False,
+            "assets": [
+                {"name": "manifest.json", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/manifest.json"},
+                {"name": "manifest.sig", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/manifest.sig"},
+                {"name": "smbkdv-update.tar.gz", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/smbkdv-update.tar.gz"},
+                {"name": "unknown.zip", "browser_download_url": "https://github.com/Podpeedami/smbkdv-os/releases/download/v0.1.6/unknown.zip"},
+            ],
+        }
+
+        with self.assertRaises(ValueError):
+            parse_release_metadata(release)
+
+    def test_allows_smb_manager_component(self):
+        from updater.daemon import ALLOWED_COMPONENTS
+
+        self.assertIn("smb-manager", ALLOWED_COMPONENTS)
+
     def test_rejects_missing_asset(self):
         from updater.daemon import parse_release_metadata
 
@@ -1268,3 +1321,102 @@ class UpdateDiagnosticsTests(unittest.TestCase):
                         ["smb-disk-agent.service"]
                     )
         self.assertIn("simulated systemctl failure", logs.output[0])
+
+
+class SelfUpdateHandoffTests(unittest.TestCase):
+    def test_worker_leaves_job_running_after_helper_handoff(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_dir = Path(temporary)
+            job_id = "a" * 32
+            plan_id = "b" * 32
+            with patch.object(
+                daemon, "install_prepared_update",
+                return_value={
+                    "ok": True,
+                    "phase": "handed_off",
+                    "message": "handed to helper",
+                },
+            ) as install, patch.object(daemon, "_update_job") as update_job:
+                daemon._run_install_job(
+                    job_id, plan_id, "0.2.0", state_dir, Path("/")
+                )
+            install.assert_called_once()
+            self.assertEqual(install.call_args.kwargs["job_id"], job_id)
+            terminal_states = [
+                call.kwargs.get("status")
+                for call in update_job.call_args_list
+                if call.kwargs.get("status") in {"succeeded", "failed"}
+            ]
+            self.assertEqual(terminal_states, [])
+
+class SelfUpdateRecoveryPreflightTests(unittest.TestCase):
+    def test_recovers_previous_transaction_before_new_handoff(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            helper = base / "smbkdv-updater-helper"
+            helper.write_text("#!/usr/bin/python3\\n")
+            request = base / "self-update-request.json"
+            completed = daemon.subprocess.CompletedProcess(
+                args=[str(helper), "recover"],
+                returncode=0,
+                stdout="committed\\n",
+                stderr="",
+            )
+
+            with patch(
+                "updater.daemon.subprocess.run",
+                return_value=completed,
+            ) as run:
+                daemon._recover_previous_self_update(helper, request)
+
+            run.assert_called_once_with(
+                [str(helper), "recover"],
+                stdout=daemon.subprocess.PIPE,
+                stderr=daemon.subprocess.PIPE,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertFalse(request.exists())
+
+    def test_refuses_pending_request_without_running_recovery(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            helper = base / "smbkdv-updater-helper"
+            helper.write_text("#!/usr/bin/python3\\n")
+            request = base / "self-update-request.json"
+            request.write_text("{}\\n")
+
+            with patch("updater.daemon.subprocess.run") as run:
+                with self.assertRaisesRegex(
+                    daemon.UpdateError, "request is still pending"
+                ):
+                    daemon._recover_previous_self_update(helper, request)
+
+            run.assert_not_called()
+            self.assertTrue(request.is_file())
+
+    def test_recovery_failure_blocks_new_handoff(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            helper = base / "smbkdv-updater-helper"
+            helper.write_text("#!/usr/bin/python3\\n")
+            request = base / "self-update-request.json"
+            failed = daemon.subprocess.CompletedProcess(
+                args=[str(helper), "recover"],
+                returncode=1,
+                stdout="",
+                stderr="transaction journal is invalid",
+            )
+
+            with patch(
+                "updater.daemon.subprocess.run",
+                return_value=failed,
+            ):
+                with self.assertRaisesRegex(
+                    daemon.UpdateError, "transaction journal is invalid"
+                ):
+                    daemon._recover_previous_self_update(helper, request)
+
+            self.assertFalse(request.exists())
+

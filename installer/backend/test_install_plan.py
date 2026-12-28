@@ -69,6 +69,9 @@ class InstallPlanTests(unittest.TestCase):
         plan = build_plan("/dev/sda", self.config())
         self.assertEqual(plan.disk_path, "/dev/sda")
         self.assertIn("linux-image-amd64", plan.packages)
+        self.assertIn("firmware-amd-graphics", plan.packages)
+        self.assertIn("firmware-realtek", plan.packages)
+        self.assertIn("wireless-regdb", plan.packages)
         self.assertNotIn("docker", plan.services)
         self.assertFalse(any("docker" in package for package in plan.packages))
 

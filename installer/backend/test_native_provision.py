@@ -7,7 +7,43 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from native_provision import _patch_smb_frontend, install_native_stack
+from native_provision import _ensure_debian_apt_sources, _patch_smb_frontend, install_native_stack
+
+
+class DebianAptSourceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "etc").mkdir()
+        (self.root / "etc/os-release").write_text(
+            "ID=debian" + chr(10) + "VERSION_CODENAME=trixie" + chr(10), encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_creates_official_sources_when_target_has_none(self):
+        self.assertTrue(_ensure_debian_apt_sources(self.root))
+        sources = self.root / "etc/apt/sources.list.d/smbkdv-debian.sources"
+        content = sources.read_text(encoding="utf-8")
+        self.assertIn("Suites: trixie trixie-updates", content)
+        self.assertIn("Suites: trixie-security", content)
+        self.assertIn("Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg", content)
+        self.assertEqual(sources.stat().st_mode & 0o777, 0o644)
+
+    def test_preserves_existing_active_sources(self):
+        sources_list = self.root / "etc/apt/sources.list"
+        sources_list.parent.mkdir(parents=True)
+        sources_list.write_text("deb https://mirror.example/debian trixie main" + chr(10))
+        self.assertFalse(_ensure_debian_apt_sources(self.root))
+        self.assertFalse((self.root / "etc/apt/sources.list.d/smbkdv-debian.sources").exists())
+
+    def test_rejects_non_debian_target(self):
+        (self.root / "etc/os-release").write_text(
+            "ID=ubuntu" + chr(10) + "VERSION_CODENAME=noble" + chr(10), encoding="utf-8"
+        )
+        with self.assertRaises(RuntimeError):
+            _ensure_debian_apt_sources(self.root)
 
 
 class NativeProvisionTests(unittest.TestCase):
@@ -17,9 +53,22 @@ class NativeProvisionTests(unittest.TestCase):
         self.root = self.base / "target"
         self.root.mkdir()
         (self.root / "etc/systemd/system").mkdir(parents=True)
+        (self.root / "etc/os-release").write_text(
+            'ID=debian\nVERSION_CODENAME=trixie\n', encoding="utf-8"
+        )
         self.provisioning = self.base / "provisioning"
         self.provisioning.mkdir()
         (self.provisioning / "version").write_text("0.1.0\n", encoding="utf-8")
+        private_key = self.base / "ota-test-private.pem"
+        public_key = self.provisioning / "ota-public.pem"
+        subprocess.run(
+            ["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(private_key)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        subprocess.run(
+            ["openssl", "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
         self.web = self.provisioning / "web"
         self.web.mkdir()
         (self.web / "server.py").write_text("# dashboard\n")
@@ -29,12 +78,15 @@ class NativeProvisionTests(unittest.TestCase):
         updater_source = self.provisioning / "updater"
         updater_source.mkdir()
         repo_updater = Path(__file__).parents[2] / "updater"
-        for name in ("__init__.py", "updater.py", "apply.py", "daemon.py"):
+        for name in ("__init__.py", "updater.py", "apply.py", "daemon.py", "self_update_helper.py"):
             shutil.copy2(repo_updater / name, updater_source / name)
-        shutil.copy2(
-            Path(__file__).parents[2] / "systemd" / "smbkdv-updater.service",
-            self.provisioning / "smbkdv-updater.service",
-        )
+        systemd_source = Path(__file__).parents[2] / "systemd"
+        for name in (
+            "smbkdv-updater.service",
+            "smbkdv-updater-recovery.service",
+            "smbkdv-updater-self-update.service",
+        ):
+            shutil.copy2(systemd_source / name, self.provisioning / name)
 
         network_agent_dir = self.provisioning / "network-agent"
         network_agent_dir.mkdir()
@@ -204,9 +256,9 @@ createRoot(mountNode).render(<Root />);
             0o644,
         )
 
-        self.assertFalse(
-            (self.root / "etc/smbkdv/ota-public.pem").exists()
-        )
+        installed_key = self.root / "etc/smbkdv/ota-public.pem"
+        self.assertTrue(installed_key.is_file())
+        self.assertEqual(installed_key.stat().st_mode & 0o777, 0o644)
 
         package_install = next(call for call in calls if call[:3] == ["chroot", str(self.root), "apt-get"] and "install" in call)
         self.assertIn("samba", package_install)
@@ -237,6 +289,16 @@ createRoot(mountNode).render(<Root />);
         self.assertIn("systemd-networkd.service", enable_call)
         self.assertIn("systemd-resolved.service", enable_call)
         self.assertIn("smbkdv-updater.service", enable_call)
+        self.assertIn("smbkdv-updater-recovery.service", enable_call)
+        installed_helper = self.root / "usr/libexec/smbkdv-updater-helper"
+        self.assertTrue(installed_helper.is_file())
+        self.assertEqual(installed_helper.stat().st_mode & 0o777, 0o755)
+        for unit_name in (
+            "smbkdv-updater.service",
+            "smbkdv-updater-recovery.service",
+            "smbkdv-updater-self-update.service",
+        ):
+            self.assertTrue((self.root / "etc/systemd/system" / unit_name).is_file())
         installed_updater = self.root / "opt/smbkdv-updater/updater"
         updater_files = ("__init__.py", "updater.py", "apply.py", "daemon.py")
         repo_updater = Path(__file__).parents[2] / "updater"
@@ -269,13 +331,25 @@ createRoot(mountNode).render(<Root />);
         )
         self.assertIn("NoNewPrivileges=yes", updater_unit)
         self.assertIn("CapabilityBoundingSet=", updater_unit)
+        self.assertIn("Requires=smbkdv-updater-recovery.service", updater_unit)
+        recovery_unit = (
+            Path(__file__).parents[2] / "systemd" / "smbkdv-updater-recovery.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Before=smbkdv-updater.service", recovery_unit)
+        self.assertIn("ExecStart=/usr/bin/python3 /usr/libexec/smbkdv-updater-helper recover", recovery_unit)
+        self_update_unit = (
+            Path(__file__).parents[2] / "systemd" / "smbkdv-updater-self-update.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ExecStart=/usr/bin/python3 /usr/libexec/smbkdv-updater-helper install", self_update_unit)
+        self.assertIn("ReadWritePaths=/var/lib/smbkdv-updater", self_update_unit)
 
         dashboard_unit = (
             Path(__file__).parents[2] / "systemd" / "smbkdv-dashboard.service"
         ).read_text(encoding="utf-8")
         self.assertNotIn("network-online.target", dashboard_unit)
-        self.assertIn("After=smbkdv-updater.service smb-disk-agent.service smb-manager.service", dashboard_unit)
-        self.assertIn("Wants=smb-manager.service smbkdv-updater.service", dashboard_unit)
+        self.assertIn("After=smb-disk-agent.service smb-manager.service", dashboard_unit)
+        self.assertIn("Wants=smb-manager.service", dashboard_unit)
+        self.assertNotIn("smbkdv-updater.service", dashboard_unit.split("[Service]", 1)[0])
 
 
         ssh_config = self.root / "etc/ssh/sshd_config.d/20-smbkdv-password-auth.conf"
@@ -450,6 +524,20 @@ createRoot(mountNode).render(<Root />);
 
         self.assertFalse((self.root / "etc/smbkdv/version").exists())
 
+    def test_rejects_missing_ota_public_key(self):
+        (self.provisioning / "ota-public.pem").unlink()
+
+        password_hash = "$6$rounds=5000$salt$" + "a" * 86
+        with self.assertRaisesRegex(RuntimeError, "OTA public key is required"):
+            install_native_stack(
+                self.root, self.provisioning, "admin", password_hash,
+                run=lambda argv, **kwargs: SimpleNamespace(
+                    stdout="", stderr="", returncode=0
+                ),
+            )
+
+        self.assertFalse((self.root / "etc/smbkdv/ota-public.pem").exists())
+
     def test_rejects_invalid_ota_public_key(self):
         public_key = self.provisioning / "ota-public.pem"
         public_key.write_text("this is not a PEM public key\\n", encoding="utf-8")
@@ -473,6 +561,8 @@ createRoot(mountNode).render(<Root />);
         real_key.write_text("not important for symlink rejection\\n", encoding="utf-8")
 
         public_key = self.provisioning / "ota-public.pem"
+        # Replace the valid fixture key with the symlink under test.
+        public_key.unlink()
         public_key.symlink_to(real_key)
 
         password_hash = "$6$rounds=5000$salt$" + "a" * 86
@@ -491,6 +581,7 @@ createRoot(mountNode).render(<Root />);
 
     def test_rejects_dangling_symlink_ota_public_key(self):
         public_key = self.provisioning / "ota-public.pem"
+        public_key.unlink()
         missing_target = self.base / "missing-ota-public.pem"
         public_key.symlink_to(missing_target)
 

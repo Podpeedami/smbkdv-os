@@ -157,6 +157,9 @@ def build_plan(disk_path: str, config: InstallConfig) -> InstallPlan:
         "locales",
         "keyboard-configuration",
         "nano",
+        "firmware-amd-graphics",
+        "firmware-realtek",
+        "wireless-regdb",
     )
     services = (
         "ssh",

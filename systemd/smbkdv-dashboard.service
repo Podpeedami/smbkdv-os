@@ -1,7 +1,7 @@
 [Unit]
 Description=SMBKDV OS web dashboard and guarded management API
-After=smbkdv-updater.service smb-disk-agent.service smb-manager.service
-Wants=smb-manager.service smbkdv-updater.service
+After=smb-disk-agent.service smb-manager.service
+Wants=smb-manager.service
 
 [Service]
 Type=simple

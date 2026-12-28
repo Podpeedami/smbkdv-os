@@ -29,3 +29,7 @@ jobs:
             updater.test_build_release \
             installer.backend.test_native_provision \
             web.test_server -v
+      - name: Run SMB disk-agent regression tests
+        run: |
+          python -m unittest discover -s vendor/smb-manager/disk-agent -p "test_*.py" -v
+          python -m py_compile vendor/smb-manager/disk-agent/agent.py vendor/smb-manager/disk-agent/test_agent.py

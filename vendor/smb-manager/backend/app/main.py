@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 DATA_ROOT = Path(os.getenv("DATA_ROOT", "/srv/samba"))
 ADDITIONAL_DATA_ROOTS = [
@@ -38,6 +38,13 @@ GROUP_RE = re.compile(r"^[a-zA-Z0-9._-]{1,32}$")
 class UserCreate(BaseModel):
     username: str
     password: str = Field(min_length=4, max_length=128)
+    password_confirm: str = Field(min_length=4, max_length=128)
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.password != self.password_confirm:
+            raise ValueError("Пароли не совпадают")
+        return self
 
 
 class DiskPrepare(BaseModel):
@@ -67,6 +74,33 @@ class DiskUnmount(BaseModel):
     expected_uuid: str = Field(min_length=8, max_length=64)
 
 
+class RaidDisk(BaseModel):
+    device: str
+    expected_serial: str = Field(min_length=1, max_length=256)
+    expected_maj_min: str = Field(min_length=3, max_length=32)
+    expected_size: int = Field(gt=0)
+
+
+class RaidCreate(BaseModel):
+    level: Literal["raid0", "raid1"]
+    name: str = Field(min_length=1, max_length=24, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}$")
+    disks: list[RaidDisk] = Field(min_length=2, max_length=8)
+    confirm: str
+
+
+class RaidMount(BaseModel):
+    device: str
+    expected_uuid: str = Field(min_length=8, max_length=64)
+
+
+class RaidReplace(BaseModel):
+    array: str
+    expected_array_uuid: str = Field(min_length=8, max_length=64)
+    old_member: str | None = None
+    new_disk: RaidDisk
+    confirm: str
+
+
 class GroupCreate(BaseModel):
     name: str
 
@@ -77,6 +111,13 @@ class GroupMemberChange(BaseModel):
 
 class PasswordChange(BaseModel):
     password: str = Field(min_length=4, max_length=128)
+    password_confirm: str = Field(min_length=4, max_length=128)
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.password != self.password_confirm:
+            raise ValueError("Пароли не совпадают")
+        return self
 
 
 class ShareCreate(BaseModel):
@@ -231,6 +272,13 @@ def reformat_host_disk(data):
 
 
 
+def disk_agent_request_path(operation):
+    """Return the host disk-agent HTTP path for a supported operation."""
+    if operation in {"raid/create", "raid/mount", "raid/unmount", "raid/replace"}:
+        return f"/v1/{operation}"
+    return f"/v1/disks/{operation}"
+
+
 def call_disk_agent(operation, data, timeout=120):
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
@@ -238,7 +286,7 @@ def call_disk_agent(operation, data, timeout=120):
         connection.connect(DISK_AGENT_SOCKET)
         body = json.dumps(data, separators=(",", ":")).encode("utf-8")
         request = (
-            f"POST /v1/disks/{operation} HTTP/1.1\r\n".encode("ascii")
+            f"POST {disk_agent_request_path(operation)} HTTP/1.1\r\n".encode("ascii")
             + b"Host: localhost\r\nContent-Type: application/json\r\n"
             + f"Content-Length: {len(body)}\r\n".encode("ascii")
             + b"Connection: close\r\n\r\n" + body
@@ -429,8 +477,9 @@ def save_managed_storage(result):
             "uuid": uuid,
             "device": result.get("device"),
             "path": str(expected_path),
-            "name": f"Диск {serial}" if serial else f"Диск {uuid[:8]}",
-            "filesystem": "ext4",
+            "name": result.get("name") or (f"Диск {serial}" if serial else f"Диск {uuid[:8]}"),
+            "filesystem": result.get("filesystem", "ext4"),
+            "type": "raid" if result.get("raid_level") else "disk",
         })
     STORAGE_ROOTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     temporary = STORAGE_ROOTS_FILE.with_suffix(".tmp")
@@ -845,6 +894,72 @@ def get_storage_statistics(_: None = Depends(auth)):
 @app.get("/api/disks")
 def list_disks(_: None = Depends(auth)):
     return read_disk_inventory()
+
+
+@app.post("/api/raid/create")
+def create_raid_endpoint(data: RaidCreate, _: None = Depends(auth)):
+    payload = data.model_dump()
+    result = call_disk_agent("raid/create", payload, timeout=900)
+    save_managed_storage(result)
+    return {**result, "storage_id": f"disk-{result['uuid']}"}
+
+
+@app.post("/api/raid/mount")
+def mount_raid_endpoint(data: RaidMount, _: None = Depends(auth)):
+    result = call_disk_agent("raid/mount", data.model_dump(), timeout=180)
+    save_managed_storage(result)
+    return {**result, "storage_id": f"disk-{result['uuid']}"}
+
+
+def managed_raid_device_matches(stored, selected):
+    """Compare a registered RAID path with inventory, allowing mdadm aliases."""
+    for value in (stored, selected):
+        if (
+            not isinstance(value, str)
+            or not value.startswith("/dev/")
+            or ".." in Path(value).parts
+            or os.path.normpath(value) != value
+        ):
+            return False
+    return os.path.realpath(stored) == os.path.realpath(selected)
+
+
+@app.post("/api/raid/unmount")
+def unmount_raid_endpoint(data: RaidMount, _: None = Depends(auth)):
+    storage_id = f"disk-{data.expected_uuid}"
+    expected_root = MANAGED_MOUNT_ROOT / data.expected_uuid
+    try:
+        records = json.loads(STORAGE_ROOTS_FILE.read_text())
+    except FileNotFoundError as exc:
+        raise HTTPException(409, "Selected RAID is not registered as managed storage") from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, "Unable to read storage configuration") from exc
+    if not isinstance(records, list):
+        raise HTTPException(500, "Storage configuration has an unsupported format")
+    managed = [item for item in records if isinstance(item, dict) and item.get("uuid") == data.expected_uuid]
+    if (
+        len(managed) != 1
+        or managed[0].get("path") != str(expected_root)
+        or managed[0].get("type") != "raid"
+        or not managed_raid_device_matches(managed[0].get("device"), data.device)
+    ):
+        raise HTTPException(409, "Managed RAID identity does not match the selected array")
+    blocked = shares_using_managed_disk(load_state(), storage_id, expected_root)
+    if blocked:
+        raise HTTPException(409, "Remove SMB shares using this RAID first: " + ", ".join(blocked))
+    ensure_no_active_smb_clients()
+    result = call_disk_agent("raid/unmount", data.model_dump(), timeout=180)
+    records = [item for item in records if not (isinstance(item, dict) and item.get("uuid") == data.expected_uuid)]
+    STORAGE_ROOTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = STORAGE_ROOTS_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(records, ensure_ascii=False, indent=2))
+    temporary.replace(STORAGE_ROOTS_FILE)
+    return result
+
+
+@app.post("/api/raid/replace")
+def replace_raid_member_endpoint(data: RaidReplace, _: None = Depends(auth)):
+    return call_disk_agent("raid/replace", data.model_dump(), timeout=600)
 
 
 @app.post("/api/disks/prepare")
@@ -1642,6 +1757,13 @@ def frontend_fallback(full_path: str):
     # Keep unknown API endpoints as real 404 responses instead of returning the SPA.
     if full_path == "api" or full_path.startswith("api/"):
         raise HTTPException(status_code=404, detail="Not found")
+
+    # The OTA health probe requests /. Do not report the updated SMB Manager
+    # healthy until the host disk agent and its mdadm dependency are ready.
+    if not full_path:
+        disk_status = read_disk_inventory()
+        if disk_status.get("raid_supported") is not True:
+            raise HTTPException(status_code=503, detail="Host RAID dependency is not ready")
 
     index_file = FRONTEND_DIR / "index.html"
     if not index_file.is_file():

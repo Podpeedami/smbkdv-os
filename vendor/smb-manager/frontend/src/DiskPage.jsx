@@ -9,6 +9,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import './DiskPage.css';
+import { resolveLiveRaidArray } from './raidIdentity.mjs';
 
 const API = '/api';
 
@@ -391,17 +392,30 @@ export default function DiskPage() {
       "Массив останется активным, диски не будут остановлены, данные не удаляются. " +
       "Сначала удалите SMB-ресурсы этого массива и отключите SMB-клиентов."
     )) return;
-    setRaidMountBusy(array.device);
+    const busyKey = array.uuid || array.device;
+    setRaidMountBusy(busyKey);
     setOperationMessage("");
     setError("");
     try {
+      // The rendered RAID inventory may be stale after mdadm renumbers /dev/mdN.
+      // Resolve the current device by filesystem UUID immediately before the operation.
+      const inventoryResponse = await fetch(API + "/disks", {
+        headers: {
+          "x-admin-token": localStorage.getItem("smb_token") || ""
+        }
+      });
+      const latestInventory = await inventoryResponse.json().catch(() => ({}));
+      if (!inventoryResponse.ok) {
+        throw new Error(latestInventory.detail || `Не удалось обновить RAID-инвентаризацию (HTTP ${inventoryResponse.status})`);
+      }
+      const liveArray = resolveLiveRaidArray(latestInventory.raid_arrays, array.uuid);
       const response = await fetch(API + "/raid/" + action, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-admin-token": localStorage.getItem("smb_token") || ""
         },
-        body: JSON.stringify({ device: array.device, expected_uuid: array.uuid })
+        body: JSON.stringify({ device: liveArray.device, expected_uuid: liveArray.uuid })
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.detail || body.message || ("HTTP " + response.status));
@@ -634,7 +648,7 @@ export default function DiskPage() {
                 )}
                 <div className="raidArrayActions">
                   <button className="secondary" onClick={() => manageRaidMount(array, !array.mounted)} disabled={Boolean(raidMountBusy) || Boolean(replacingMember)}>
-                    {raidMountBusy === array.device ? "Выполняется..." : array.mounted ? "Размонтировать том" : "Подключить том"}
+                    {raidMountBusy === (array.uuid || array.device) ? "Выполняется..." : array.mounted ? "Размонтировать том" : "Подключить том"}
                   </button>
                   <span>Операция меняет только монтирование файловой системы, сам RAID-массив и его участники остаются активными.</span>
                 </div>

@@ -34,6 +34,8 @@ def run(args):
 
 
 def verify():
+    if ROOT.is_symlink() or not ROOT.is_dir():
+        raise RuntimeError("Bootstrap staging directory is unsafe")
     if MANIFEST.is_symlink() or SIGNATURE.is_symlink():
         raise RuntimeError("Bootstrap metadata must not be symlinks")
     run([

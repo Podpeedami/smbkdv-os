@@ -167,10 +167,10 @@ class StaleMdDeviceNodeTests(unittest.TestCase):
     def test_removes_orphaned_md_block_device_node(self):
         node = self.dev / "md127"
         node.touch()
-        with patch.object(agent.stat, "S_ISBLK", return_value=True), \\
-             patch.object(agent.os, "major", return_value=9), \\
-             patch.object(agent.os, "minor", return_value=127):
-            removed = agent.cleanup_stale_md_device_nodes(self.dev, self.sys_dev_block)
+        with patch.object(agent.stat, "S_ISBLK", return_value=True):
+            with patch.object(agent.os, "major", return_value=9):
+                with patch.object(agent.os, "minor", return_value=127):
+                    removed = agent.cleanup_stale_md_device_nodes(self.dev, self.sys_dev_block)
         self.assertEqual(removed, [str(node)])
         self.assertFalse(node.exists())
 
@@ -178,20 +178,20 @@ class StaleMdDeviceNodeTests(unittest.TestCase):
         node = self.dev / "md127"
         node.touch()
         (self.sys_dev_block / "9:127").touch()
-        with patch.object(agent.stat, "S_ISBLK", return_value=True), \\
-             patch.object(agent.os, "major", return_value=9), \\
-             patch.object(agent.os, "minor", return_value=127):
-            removed = agent.cleanup_stale_md_device_nodes(self.dev, self.sys_dev_block)
+        with patch.object(agent.stat, "S_ISBLK", return_value=True):
+            with patch.object(agent.os, "major", return_value=9):
+                with patch.object(agent.os, "minor", return_value=127):
+                    removed = agent.cleanup_stale_md_device_nodes(self.dev, self.sys_dev_block)
         self.assertEqual(removed, [])
         self.assertTrue(node.exists())
 
     def test_keeps_non_md_block_device_nodes(self):
         node = self.dev / "md127"
         node.touch()
-        with patch.object(agent.stat, "S_ISBLK", return_value=True), \\
-             patch.object(agent.os, "major", return_value=8), \\
-             patch.object(agent.os, "minor", return_value=127):
-            removed = agent.cleanup_stale_md_device_nodes(self.dev, self.sys_dev_block)
+        with patch.object(agent.stat, "S_ISBLK", return_value=True):
+            with patch.object(agent.os, "major", return_value=8):
+                with patch.object(agent.os, "minor", return_value=127):
+                    removed = agent.cleanup_stale_md_device_nodes(self.dev, self.sys_dev_block)
         self.assertEqual(removed, [])
         self.assertTrue(node.exists())
 

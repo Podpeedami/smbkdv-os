@@ -25,3 +25,22 @@ jobs:
         run: python -m unittest discover -s disk-agent -p "test_*.py" -v
       - name: Compile disk-agent Python files
         run: python -m py_compile disk-agent/agent.py disk-agent/test_agent.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vendor/smb-manager/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: vendor/smb-manager/frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Test RAID identity resolver
+        run: node --test src/raidIdentity.test.mjs
+      - name: Build frontend
+        run: npm run build

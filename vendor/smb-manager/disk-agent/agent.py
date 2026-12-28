@@ -467,6 +467,11 @@ def ensure_raid_kernel_support(level, modprobe=MODPROBE, mdstat_path=Path("/proc
         )
 
 
+def build_mdadm_add_args(array_path, new_member):
+    """Build the mdadm command that adds a replacement to a degraded mirror."""
+    return [MDADM, "--manage", array_path, "--add", new_member]
+
+
 def build_mdadm_replace_args(array_path, old_member, new_member):
     """Build an online RAID1 member replacement without stopping the array."""
     return [
@@ -665,7 +670,7 @@ def replace_raid1_member(data):
             raise AgentError(400, f"Confirmation must exactly match: {phrase}")
         if "faulty" in old_state or "removed" in old_state:
             command([MDADM, "--manage", array_path, "--remove", old_member], timeout=60)
-            command([MDADM, "--manage", array_path, "--add", new_path], timeout=120)
+            command(build_mdadm_add_args(array_path, new_path), timeout=120)
         else:
             command(build_mdadm_replace_args(array_path, old_member, new_path), timeout=300)
     else:

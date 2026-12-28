@@ -309,7 +309,11 @@ class DashboardTests(unittest.TestCase):
     def test_smb_proxy_route_allowlist_excludes_destructive_disk_operations(self):
         self.assertTrue(any(p.fullmatch("/api/shares") for p in module.SMB_ROUTES["GET"]))
         self.assertTrue(any(p.fullmatch("/api/users") for p in module.SMB_ROUTES["POST"]))
-        self.assertTrue(any(p.fullmatch("/api/raid/create") for p in module.SMB_ROUTES["POST"]))
+        for operation in ("create", "mount", "unmount", "replace"):
+            self.assertTrue(
+                any(p.fullmatch(f"/api/raid/{operation}") for p in module.SMB_ROUTES["POST"]),
+                f"RAID operation is not allowlisted: {operation}",
+            )
         self.assertFalse(any(p.fullmatch("/api/raid/create/extra") for p in module.SMB_ROUTES["POST"]))
         self.assertTrue(any(p.fullmatch("/api/disks/prepare") for p in module.SMB_ROUTES["POST"]))
         self.assertTrue(any(p.fullmatch("/api/disks/reformat") for p in module.SMB_ROUTES["POST"]))

@@ -379,7 +379,7 @@ export default function DiskPage() {
   const eligibleReplacementDisks = disks.filter((device) =>
     device.type === "disk" && !device.ro && !device.rm &&
     Boolean(device.serial) && Boolean(device["maj:min"]) &&
-    !(device.children || []).length && !device.fstype && !device.uuid && !device.label &&
+    !(device.children || []).length && !device.fstype && !device.uuid && !device.label && !device.pttype &&
     !raidMemberPaths.has(device.path || device.name) &&
     !(device.mountpoints || []).some(Boolean)
   );

@@ -36,6 +36,7 @@ class BootstrapRollbackTests(unittest.TestCase):
                     "updater/apply.py": target_existing,
                     "updater/daemon.py": target_new,
                 }),
+                patch.object(BOOTSTRAP.os, "chown"),
                 patch.object(BOOTSTRAP, "run", side_effect=subprocess.CalledProcessError(1, ["systemctl"])),
                 patch.object(BOOTSTRAP.subprocess, "run") as systemctl,
             ):

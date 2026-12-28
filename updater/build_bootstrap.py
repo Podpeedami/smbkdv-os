@@ -4,13 +4,15 @@ import argparse
 import hashlib
 import json
 import subprocess
+import sys
 import tarfile
 import tempfile
 from pathlib import Path
 
-from updater.build_release import VERSION_RE, validate_signing_keys
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from updater.build_release import VERSION_RE, validate_signing_keys
 PACKAGE_FILES = {
     "bootstrap.py": ROOT / "updater/bootstrap.py",
     "updater/apply.py": ROOT / "updater/apply.py",

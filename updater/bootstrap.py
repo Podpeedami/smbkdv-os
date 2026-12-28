@@ -5,7 +5,6 @@ import json
 import os
 import shutil
 import socket
-import stat
 import subprocess
 import sys
 import tempfile
@@ -118,9 +117,9 @@ def install():
                 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                     client.settimeout(3)
                     client.connect(str(SOCKET_PATH))
-                    client.sendall(b'{"action":"status"}\\n')
+                    client.sendall(b'{"action":"status"}\n')
                     response = b""
-                    while not response.endswith(b"\\n"):
+                    while not response.endswith(b"\n"):
                         chunk = client.recv(4096)
                         if not chunk:
                             break

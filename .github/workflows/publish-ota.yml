@@ -60,7 +60,8 @@ jobs:
             updater.test_updater \
             updater.test_daemon \
             updater.test_apply \
-            updater.test_apply_security -q
+            updater.test_apply_security \
+            updater.test_self_update_helper -q
 
       - name: Test host RAID and disk agent
         working-directory: vendor/smb-manager/disk-agent

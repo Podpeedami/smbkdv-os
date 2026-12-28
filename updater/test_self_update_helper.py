@@ -242,5 +242,33 @@ class SelfUpdateHelperTests(unittest.TestCase):
             self.assertEqual(version_file.read_text(), "0.4.0\n")
 
 
+    def test_atomic_copy_keeps_helper_executable_even_if_source_is_not(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.py"
+            source.write_text("# helper")
+            source.chmod(0o644)
+
+            with patch.object(HELPER, "ROOT", root):
+                destination = root / "usr/libexec/smbkdv-updater-helper"
+                HELPER.atomic_copy(source, destination)
+
+            self.assertEqual(destination.read_text(), "# helper")
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o755)
+
+    def test_atomic_copy_keeps_regular_non_executable_files_non_executable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.py"
+            source.write_text("# module")
+            source.chmod(0o644)
+            destination = root / "opt/example/module.py"
+
+            with patch.object(HELPER, "ROOT", root):
+                HELPER.atomic_copy(source, destination)
+
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o644)
+
+
 if __name__ == "__main__":
     unittest.main()

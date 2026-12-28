@@ -48,5 +48,39 @@ class BootstrapRollbackTests(unittest.TestCase):
             self.assertEqual(systemctl.call_count, 2)
 
 
+    def test_bootstrap_atomic_copy_sets_helper_executable_mode(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "helper.py"
+            source.write_text("# helper")
+            source.chmod(0o644)
+            target = root / "usr/libexec/smbkdv-updater-helper"
+
+            with patch.object(BOOTSTRAP.os, "chown"):
+                BOOTSTRAP._copy_atomically(source, target, 0o755)
+
+            self.assertEqual(target.read_text(), "# helper")
+            self.assertEqual(target.stat().st_mode & 0o777, 0o755)
+
+    def test_updater_units_allow_required_atomic_write_paths(self):
+        systemd = Path(__file__).resolve().parent.parent / "systemd"
+        updater = (systemd / "smbkdv-updater.service").read_text()
+        self_update = (
+            systemd / "smbkdv-updater-self-update.service"
+        ).read_text()
+
+        for required in (
+            "/opt/smbkdv-updater",
+            "/etc/systemd/system",
+            "/usr/libexec",
+        ):
+            with self.subTest(unit="updater", path=required):
+                self.assertIn(required, updater)
+
+        for required in ("/etc/systemd/system", "/usr/libexec"):
+            with self.subTest(unit="self-update", path=required):
+                self.assertIn(required, self_update)
+
+
 if __name__ == "__main__":
     unittest.main()

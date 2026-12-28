@@ -290,6 +290,29 @@ class ApplyUpdateTests(unittest.TestCase):
         self.assertIn("smb-disk-agent.service", services)
         self.assertIn("smb-disk-agent.service", restarted)
 
+    def test_self_update_systemd_unit_is_installed_and_backed_up(self):
+        unit = self.staging / "updater/smbkdv-updater-self-update.service"
+        unit.parent.mkdir(parents=True)
+        unit.write_text("[Service]\\nNEW UNIT\\n", encoding="utf-8")
+
+        installed = self.root / "etc/systemd/system/smbkdv-updater-self-update.service"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("[Service]\\nOLD UNIT\\n", encoding="utf-8")
+
+        services = apply_update(
+            self.staging, self.root, self.backup,
+            restart_services=lambda items: None,
+            health_check=lambda: True,
+        )
+
+        self.assertEqual(installed.read_text(), "[Service]\\nNEW UNIT\\n")
+        self.assertEqual(
+            (self.backup / "etc/systemd/system/smbkdv-updater-self-update.service").read_text(),
+            "[Service]\\nOLD UNIT\\n",
+        )
+        self.assertNotIn("smbkdv-updater-self-update.service", services)
+
+
     def test_disk_agent_unit_is_rolled_back_when_health_check_fails(self):
         unit = self.staging / "disk-agent/smb-disk-agent.service"
         unit.parent.mkdir(parents=True)

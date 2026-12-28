@@ -131,6 +131,19 @@ def disk_agent_payload_entries():
     )
 
 
+def updater_payload_entries():
+    """Files shipped in the updater component, including its systemd unit."""
+    names = ("__init__.py", "updater.py", "apply.py", "daemon.py", "self_update_helper.py")
+    entries = tuple(
+        (ROOT / "updater" / name, f"updater/{name}")
+        for name in names
+    )
+    return entries + ((
+        ROOT / "systemd/smbkdv-updater-self-update.service",
+        "updater/smbkdv-updater-self-update.service",
+    ),)
+
+
 def build_release(version, private_key, public_key, output_dir):
     if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
         raise ValueError("Version must use the exact X.Y.Z format")
@@ -178,6 +191,7 @@ def build_release(version, private_key, public_key, output_dir):
             ROOT / "vendor/smb-manager/disk-agent/agent.py",
             ROOT / "network-agent/agent.py",
             ROOT / "network-config-agent/agent.py",
+            ROOT / "systemd/smbkdv-updater-self-update.service",
             ROOT / "network-config-agent/config.py",
             ROOT / "network-config-agent/transaction.py",
             ROOT / "network-config-agent/rollback.py",
@@ -220,8 +234,8 @@ def build_release(version, private_key, public_key, output_dir):
                 "network-agent/agent.py",
             )
 
-            for name in ("__init__.py", "updater.py", "apply.py", "daemon.py", "self_update_helper.py"):
-                add_file(archive, ROOT / "updater" / name, f"updater/{name}")
+            for source, archive_name in updater_payload_entries():
+                add_file(archive, source, archive_name)
 
             for name in ("agent.py", "config.py", "transaction.py", "rollback.py"):
                 add_file(

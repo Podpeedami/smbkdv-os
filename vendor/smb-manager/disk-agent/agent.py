@@ -82,6 +82,47 @@ def clean_device(device):
     return item
 
 
+def parse_mdadm_export_members(values, member_count):
+    """Parse mdadm export keys, which identify devices by kernel name, not index."""
+    by_role = {}
+    prefix = "MD_DEVICE_"
+    suffix = "_DEV"
+
+    for key, member_path in values.items():
+        if not key.startswith(prefix) or not key.endswith(suffix):
+            continue
+
+        token = key[len(prefix):-len(suffix)]
+        role = values.get(f"{prefix}{token}_ROLE", "")
+        if not role.isdigit():
+            continue
+
+        if member_path and (
+            not DEVICE_RE.fullmatch(member_path)
+            or ".." in Path(member_path).parts
+        ):
+            member_path = ""
+
+        state = values.get(f"{prefix}{token}_STATE", "")
+        if not state:
+            state = "active sync" if member_path else "missing"
+
+        by_role[int(role)] = {
+            "device": member_path,
+            "role": role,
+            "state": state,
+        }
+
+    return [
+        by_role.get(index, {
+            "device": "",
+            "role": str(index),
+            "state": "missing",
+        })
+        for index in range(member_count)
+    ]
+
+
 def raid_inventory():
     if not os.path.isfile(MDADM) or not os.access(MDADM, os.X_OK):
         return []
@@ -96,7 +137,8 @@ def raid_inventory():
         fields = line.split()
         if len(fields) < 2 or fields[0] != "ARRAY":
             continue
-        device = fields[1]
+        # mdadm may report /dev/md/<hostname>:<name>; use its real block node.
+        device = canonical(fields[1])
         if not DEVICE_RE.fullmatch(device):
             continue
         detail = command([MDADM, "--detail", "--export", device], timeout=15)
@@ -107,16 +149,7 @@ def raid_inventory():
             uuid = ""
         target = MOUNT_ROOT / uuid if uuid and UUID_RE.fullmatch(uuid) else None
         member_count = int(values.get("MD_DEVICES", "0") or 0)
-        members = []
-        for index in range(member_count):
-            member_path = values.get(f"MD_DEVICE_{index}_DEV", "")
-            if member_path and not DEVICE_RE.fullmatch(member_path):
-                member_path = ""
-            members.append({
-                "device": member_path,
-                "role": values.get(f"MD_DEVICE_{index}_ROLE", ""),
-                "state": values.get(f"MD_DEVICE_{index}_STATE", "missing"),
-            })
+        members = parse_mdadm_export_members(values, member_count)
         sysfs_md = Path("/sys/block") / Path(canonical(device)).name / "md"
         try:
             degraded = int((sysfs_md / "degraded").read_text(encoding="ascii").strip())
@@ -556,7 +589,7 @@ def manage_raid_mount(data, mount):
 
     if mount:
         if os.path.ismount(target):
-            return {"ok": True, "device": array_path, "uuid": expected_uuid,
+            return {"ok": True, "device": canonical(array_path), "uuid": expected_uuid,
                     "raid_level": values.get("MD_LEVEL"), "name": f"RAID {values.get('MD_LEVEL', 'raid1')[-1]} — {values.get('MD_NAME', 'data').split(':', 1)[-1]}",
                     "mountpoint": str(target), "mounted": True, "message": "RAID filesystem is already mounted"}
         if target.exists() and (target.is_symlink() or any(target.iterdir())):
@@ -581,7 +614,7 @@ def manage_raid_mount(data, mount):
                 except Exception:
                     pass
             raise
-        return {"ok": True, "device": array_path, "uuid": expected_uuid,
+        return {"ok": True, "device": canonical(array_path), "uuid": expected_uuid,
                 "raid_level": values.get("MD_LEVEL"), "name": f"RAID {values.get('MD_LEVEL', 'raid1')[-1]} — {values.get('MD_NAME', 'data').split(':', 1)[-1]}",
                 "mountpoint": str(target), "mounted": True, "message": "RAID filesystem mounted"}
 
@@ -607,7 +640,7 @@ def manage_raid_mount(data, mount):
         target.rmdir()
     except OSError:
         pass
-    return {"ok": True, "device": array_path, "uuid": expected_uuid,
+    return {"ok": True, "device": canonical(array_path), "uuid": expected_uuid,
             "mountpoint": str(target), "mounted": False, "message": "RAID filesystem unmounted; array and data preserved"}
 
 
@@ -630,16 +663,11 @@ def replace_raid1_member(data):
         raise AgentError(409, "Online replacement is supported only for two-disk RAID1 mirrors")
     if old_member is not None and (not isinstance(old_member, str) or not DEVICE_RE.fullmatch(old_member)):
         raise AgentError(400, "Invalid RAID member path")
-    members = []
-    for index in range(2):
-        member_path = values.get(f"MD_DEVICE_{index}_DEV", "")
-        role = values.get(f"MD_DEVICE_{index}_ROLE", "")
-        state = values.get(f"MD_DEVICE_{index}_STATE", "")
-        if member_path:
-            members.append({"device": member_path, "role": role, "state": state})
+    members = parse_mdadm_export_members(values, 2)
     old_matches = [
         item for item in members
-        if old_member and canonical(item["device"]) == canonical(old_member)
+        if old_member and item["device"]
+        and canonical(item["device"]) == canonical(old_member)
     ]
     md_name = Path(canonical(array_path)).name
     sysfs_md = Path("/sys/block") / md_name / "md"
@@ -661,7 +689,10 @@ def replace_raid1_member(data):
         raise AgentError(400, "Replacement disk identity is required")
     new_disk = validate_target(new_disk_data)
     new_path = new_disk["path"]
-    if any(canonical(item["device"]) == canonical(new_path) for item in members):
+    if any(
+        item["device"] and canonical(item["device"]) == canonical(new_path)
+        for item in members
+    ):
         raise AgentError(409, "Replacement disk is already a member of this array")
     if new_disk.get("children") or new_disk.get("fstype") or new_disk.get("uuid") or new_disk.get("label") or new_disk.get("pttype"):
         raise AgentError(409, "Replacement disk must be blank and have no partitions or filesystem signatures")
@@ -784,7 +815,7 @@ def create_raid_array(data):
 
     return {
         "ok": True,
-        "device": array_path,
+        "device": canonical(array_path),
         "serial": None,
         "size": (min if level == "raid1" else sum)(int(item.get("size") or 0) for item in devices),
         "raid_level": level,

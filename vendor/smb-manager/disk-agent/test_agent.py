@@ -363,3 +363,47 @@ class RaidManagementCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MdadmExportMemberParserTests(unittest.TestCase):
+    def test_parses_members_named_by_kernel_device(self):
+        values = {
+            "MD_DEVICES": "2",
+            "MD_DEVICE_dev_sdc_DEV": "/dev/sdc",
+            "MD_DEVICE_dev_sdc_ROLE": "1",
+            "MD_DEVICE_dev_sdb_DEV": "/dev/sdb",
+            "MD_DEVICE_dev_sdb_ROLE": "0",
+        }
+
+        members = agent.parse_mdadm_export_members(values, 2)
+
+        self.assertEqual(members, [
+            {"device": "/dev/sdb", "role": "0", "state": "active sync"},
+            {"device": "/dev/sdc", "role": "1", "state": "active sync"},
+        ])
+
+    def test_preserves_missing_member_slot(self):
+        values = {
+            "MD_DEVICE_dev_sdb_DEV": "/dev/sdb",
+            "MD_DEVICE_dev_sdb_ROLE": "0",
+        }
+
+        members = agent.parse_mdadm_export_members(values, 2)
+
+        self.assertEqual(members[0]["device"], "/dev/sdb")
+        self.assertEqual(members[1], {
+            "device": "",
+            "role": "1",
+            "state": "missing",
+        })
+
+    def test_rejects_unsafe_member_path(self):
+        values = {
+            "MD_DEVICE_dev_sdb_DEV": "/dev/../etc/passwd",
+            "MD_DEVICE_dev_sdb_ROLE": "0",
+        }
+
+        members = agent.parse_mdadm_export_members(values, 2)
+
+        self.assertEqual(members[0]["device"], "")
+        self.assertEqual(members[0]["state"], "missing")

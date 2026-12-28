@@ -911,6 +911,19 @@ def mount_raid_endpoint(data: RaidMount, _: None = Depends(auth)):
     return {**result, "storage_id": f"disk-{result['uuid']}"}
 
 
+def managed_raid_device_matches(stored, selected):
+    """Compare a registered RAID path with inventory, allowing mdadm aliases."""
+    for value in (stored, selected):
+        if (
+            not isinstance(value, str)
+            or not value.startswith("/dev/")
+            or ".." in Path(value).parts
+            or os.path.normpath(value) != value
+        ):
+            return False
+    return os.path.realpath(stored) == os.path.realpath(selected)
+
+
 @app.post("/api/raid/unmount")
 def unmount_raid_endpoint(data: RaidMount, _: None = Depends(auth)):
     storage_id = f"disk-{data.expected_uuid}"
@@ -924,7 +937,12 @@ def unmount_raid_endpoint(data: RaidMount, _: None = Depends(auth)):
     if not isinstance(records, list):
         raise HTTPException(500, "Storage configuration has an unsupported format")
     managed = [item for item in records if isinstance(item, dict) and item.get("uuid") == data.expected_uuid]
-    if len(managed) != 1 or managed[0].get("path") != str(expected_root) or managed[0].get("device") != data.device or managed[0].get("type") != "raid":
+    if (
+        len(managed) != 1
+        or managed[0].get("path") != str(expected_root)
+        or managed[0].get("type") != "raid"
+        or not managed_raid_device_matches(managed[0].get("device"), data.device)
+    ):
         raise HTTPException(409, "Managed RAID identity does not match the selected array")
     blocked = shares_using_managed_disk(load_state(), storage_id, expected_root)
     if blocked:

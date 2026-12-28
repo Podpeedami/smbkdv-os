@@ -467,6 +467,14 @@ def ensure_raid_kernel_support(level, modprobe=MODPROBE, mdstat_path=Path("/proc
         )
 
 
+def build_mdadm_online_replace_commands(array_path, old_member, new_member):
+    """Add the new disk as a spare before asking mdadm to replace the active member."""
+    return [
+        build_mdadm_add_args(array_path, new_member),
+        build_mdadm_replace_args(array_path, old_member, new_member),
+    ]
+
+
 def build_mdadm_add_args(array_path, new_member):
     """Build the mdadm command that adds a replacement to a degraded mirror."""
     return [MDADM, "--manage", array_path, "--add", new_member]
@@ -672,7 +680,9 @@ def replace_raid1_member(data):
             command([MDADM, "--manage", array_path, "--remove", old_member], timeout=60)
             command(build_mdadm_add_args(array_path, new_path), timeout=120)
         else:
-            command(build_mdadm_replace_args(array_path, old_member, new_path), timeout=300)
+            add_args, replace_args = build_mdadm_online_replace_commands(array_path, old_member, new_path)
+            command(add_args, timeout=120)
+            command(replace_args, timeout=300)
     else:
         phrase = f"ADD {new_path} TO {array_path}"
         if data.get("confirm") != phrase:

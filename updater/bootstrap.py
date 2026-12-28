@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
+"""Verify and install the signed one-time updater bootstrap package."""
 import hashlib
 import json
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,13 +24,18 @@ SOCKET_PATH = Path("/run/smbkdv-updater/updater.sock")
 FILES = {
     "updater/apply.py": Path("/opt/smbkdv-updater/updater/apply.py"),
     "updater/daemon.py": Path("/opt/smbkdv-updater/updater/daemon.py"),
+    "updater/self_update_helper.py": Path("/usr/libexec/smbkdv-updater-helper"),
     "systemd/smbkdv-updater.service": Path("/etc/systemd/system/smbkdv-updater.service"),
 }
+
 
 def run(args):
     subprocess.run(args, check=True)
 
+
 def verify():
+    if MANIFEST.is_symlink() or SIGNATURE.is_symlink():
+        raise RuntimeError("Bootstrap metadata must not be symlinks")
     run([
         "openssl", "pkeyutl", "-verify", "-pubin",
         "-inkey", str(PUBLIC_KEY), "-rawin",
@@ -38,17 +45,33 @@ def verify():
     if data.get("schema_version") != 1 or data.get("purpose") != "updater-bootstrap":
         raise RuntimeError("Unsupported bootstrap manifest")
     expected = set(FILES) | {"bootstrap.py"}
-    if set(data.get("files", {})) != expected:
+    hashes = data.get("files")
+    if not isinstance(hashes, dict) or set(hashes) != expected:
         raise RuntimeError("Unexpected bootstrap file list")
     for name in sorted(expected):
         source = ROOT / name
         if source.is_symlink() or not source.is_file():
             raise RuntimeError(f"Invalid source file: {name}")
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        if digest != data["files"][name]:
+        if digest != hashes[name]:
             raise RuntimeError(f"SHA256 mismatch: {name}")
-    print("Signature and all SHA256 checks: OK")
+    print("Bootstrap signature and all SHA256 checks: OK")
     return data
+
+
+def _copy_atomically(source, target, mode):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=".smbkdv-bootstrap-", dir=target.parent)
+    os.close(fd)
+    temporary = Path(temp_name)
+    try:
+        shutil.copyfile(source, temporary)
+        os.chown(temporary, 0, 0)
+        os.chmod(temporary, mode)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
 
 def install():
     if BACKUP_ROOT.is_symlink():
@@ -69,7 +92,6 @@ def install():
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     backup = BACKUP_ROOT / stamp
     backup.mkdir(mode=0o700)
-
     for name, target in FILES.items():
         if old_exists[name]:
             saved = backup / name
@@ -81,17 +103,8 @@ def install():
 
     try:
         for name, target in FILES.items():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            fd, temp_name = tempfile.mkstemp(prefix=".smbkdv-bootstrap-", dir=target.parent)
-            os.close(fd)
-            temp = Path(temp_name)
-            try:
-                shutil.copyfile(ROOT / name, temp)
-                os.chown(temp, 0, 0)
-                os.chmod(temp, 0o644)
-                os.replace(temp, target)
-            finally:
-                temp.unlink(missing_ok=True)
+            mode = 0o755 if name == "updater/self_update_helper.py" else 0o644
+            _copy_atomically(ROOT / name, target, mode)
 
         run(["systemctl", "daemon-reload"])
         run(["systemctl", "restart", "smbkdv-updater.service"])
@@ -103,9 +116,9 @@ def install():
                 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                     client.settimeout(3)
                     client.connect(str(SOCKET_PATH))
-                    client.sendall(b'{"action":"status"}\n')
+                    client.sendall(b'{"action":"status"}\\n')
                     response = b""
-                    while not response.endswith(b"\n"):
+                    while not response.endswith(b"\\n"):
                         chunk = client.recv(4096)
                         if not chunk:
                             break
@@ -131,19 +144,20 @@ def install():
         print(json.dumps(status, ensure_ascii=False, indent=2))
     except Exception:
         print("Bootstrap failed; restoring previous files.", file=sys.stderr)
-        old_exists = json.loads((backup / "old-files.json").read_text(encoding="utf-8"))
+        previous = json.loads((backup / "old-files.json").read_text(encoding="utf-8"))
         for name, target in FILES.items():
             saved = backup / name
-            if old_exists[name] and saved.is_file():
+            if previous[name] and saved.is_file():
                 shutil.copy2(saved, target)
-            elif not old_exists[name]:
+            elif not previous[name]:
                 target.unlink(missing_ok=True)
         subprocess.run(["systemctl", "daemon-reload"], check=False)
         subprocess.run(["systemctl", "restart", "smbkdv-updater.service"], check=False)
         raise
 
+
 if __name__ == "__main__":
     if os.geteuid() != 0:
-        raise SystemExit("Run this script as root")
+        raise SystemExit("Run as root: sudo python3 /opt/smbkdv-bootstrap/bootstrap.py")
     verify()
     install()

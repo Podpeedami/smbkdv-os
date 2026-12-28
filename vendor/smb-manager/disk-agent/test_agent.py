@@ -318,6 +318,12 @@ class RaidManagementCommandTests(unittest.TestCase):
         self.assertNotIn("--stop", args)
         self.assertNotIn("--fail", args)
 
+    def test_builds_add_command_for_missing_degraded_member(self):
+        self.assertEqual(
+            agent.build_mdadm_add_args("/dev/md/data", "/dev/sdd"),
+            [agent.MDADM, "--manage", "/dev/md/data", "--add", "/dev/sdd"],
+        )
+
     def test_mount_registration_adds_only_managed_entry(self):
         entry = "UUID=12345678-1234-1234-1234-123456789abc /mnt/smb-manager/12345678-1234-1234-1234-123456789abc ext4 noauto,nofail,x-systemd.device-timeout=30 0 2"
         original = ["# keep this comment", "UUID=root / ext4 defaults 0 1"]

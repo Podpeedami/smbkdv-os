@@ -142,7 +142,12 @@ def atomic_copy(source: Path, destination: Path) -> None:
             shutil.copyfileobj(input_file, output)
             output.flush()
             os.fsync(output.fileno())
-        mode = 0o755 if source.stat().st_mode & 0o111 else 0o644
+        helper_destination = ROOT / "usr/libexec/smbkdv-updater-helper"
+        mode = (
+            0o755
+            if destination == helper_destination
+            else (0o755 if source.stat().st_mode & 0o111 else 0o644)
+        )
         os.chmod(temporary, mode)
         os.replace(temporary, destination)
         fd = os.open(destination.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))

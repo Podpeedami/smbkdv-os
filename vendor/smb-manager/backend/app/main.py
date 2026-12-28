@@ -96,7 +96,7 @@ class RaidMount(BaseModel):
 class RaidReplace(BaseModel):
     array: str
     expected_array_uuid: str = Field(min_length=8, max_length=64)
-    old_member: str
+    old_member: str | None = None
     new_disk: RaidDisk
     confirm: str
 

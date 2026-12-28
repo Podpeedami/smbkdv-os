@@ -8,7 +8,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from updater.build_release import validate_signing_keys
+from updater.build_release import VERSION_RE, validate_signing_keys
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_FILES = {
@@ -29,7 +29,7 @@ def sha256(path):
 
 
 def build_bootstrap(version, private_key, public_key, output_dir):
-    if not isinstance(version, str) or not version.replace(".", "").isdigit() or len(version.split(".")) != 3:
+    if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
         raise ValueError("Version must use the exact X.Y.Z format")
     private_key, public_key = validate_signing_keys(private_key, public_key)
     if not all(path.is_file() for path in PACKAGE_FILES.values()):
@@ -70,8 +70,6 @@ def build_bootstrap(version, private_key, public_key, output_dir):
                     archive.addfile(info, stream)
 
     print(f"Bootstrap package: {archive_path} ({archive_path.stat().st_size} bytes)")
-    print(f"Manifest: {manifest_path}")
-    print(f"Signature: {signature_path}")
     return archive_path
 
 

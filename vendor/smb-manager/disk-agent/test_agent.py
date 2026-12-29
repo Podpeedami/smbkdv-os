@@ -240,7 +240,7 @@ class RaidDeviceResolutionTests(unittest.TestCase):
             uuid_file = sys_block / "md127" / "md" / "uuid"
             uuid_file.parent.mkdir(parents=True)
             dev_root.mkdir()
-            uuid_file.write_text("5d3cb9fb-4270-010c-7d44-1bce4d3c8b62\\n")
+            uuid_file.write_text("5d3cb9fb-4270-010c-7d44-1bce4d3c8b62\n")
             device = dev_root / "md127"
             device.touch()
 

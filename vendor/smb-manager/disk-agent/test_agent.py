@@ -229,6 +229,34 @@ class RaidDeviceResolutionTests(unittest.TestCase):
 
             self.assertEqual(result, str(device))
 
+    def test_resolves_hyphenated_sysfs_uuid_against_colon_mdadm_uuid(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sys_block = root / "sys" / "block"
+            dev_root = root / "dev"
+            uuid_file = sys_block / "md127" / "md" / "uuid"
+            uuid_file.parent.mkdir(parents=True)
+            dev_root.mkdir()
+            uuid_file.write_text("5d3cb9fb-4270-010c-7d44-1bce4d3c8b62\\n")
+            device = dev_root / "md127"
+            device.touch()
+
+            scan = (
+                "ARRAY /dev/md/data metadata=1.2 "
+                "name=smbkdv:data UUID=5d3cb9fb:4270010c:7d441bce:4d3c8b62"
+            )
+
+            with patch.object(agent, "command", return_value=scan):
+                with patch.object(agent.stat, "S_ISBLK", return_value=True):
+                    result = agent.resolve_raid_device(
+                        "data", sys_block=sys_block, dev_root=dev_root
+                    )
+
+            self.assertEqual(result, str(device))
+
     def test_rejects_missing_sysfs_uuid_match(self):
         import tempfile
         from pathlib import Path

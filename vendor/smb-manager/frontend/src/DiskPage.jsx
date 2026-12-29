@@ -368,15 +368,20 @@ export default function DiskPage() {
   }, [load]);
 
   const disks = inventory?.devices || [];
+  const raidMemberPaths = new Set((inventory?.raid_arrays || []).flatMap((array) =>
+    (array.members || []).map((member) => member.device).filter(Boolean)
+  ));
   const eligibleRaidDisks = disks.filter((device) => {
     const nodes = [device, ...(device.children || [])];
+    const path = device.path || device.name;
     return device.type === "disk" && !device.ro && !device.rm &&
       Boolean(device.serial) && Boolean(device["maj:min"]) &&
+      !raidMemberPaths.has(path) &&
       !nodes.some((node) => (node.mountpoints || []).some(Boolean));
   });
-  const raidMemberPaths = new Set((inventory?.raid_arrays || []).flatMap((array) =>
-    (array.members || []).map((member) => member.device)
-  ));
+  const busyRaidMemberCount = disks.filter((device) =>
+    raidMemberPaths.has(device.path || device.name)
+  ).length;
   const raidNameTaken = Boolean(raidName.trim()) &&
     (inventory?.raid_arrays || []).some((array) =>
       String(array.name || "").trim().toLowerCase() === raidName.trim().toLowerCase()
@@ -609,6 +614,9 @@ export default function DiskPage() {
                 );
               })}
               {!eligibleRaidDisks.length && <span>Нет свободных дисков, подходящих для RAID.</span>}
+              {busyRaidMemberCount > 0 && (
+                <p>Диски, входящие в существующие RAID-массивы, исключены из выбора.</p>
+              )}
             </div>
             <button className="primary" onClick={createRaid} disabled={creatingRaid || raidNameTaken || selectedRaidDisks.length < 2 || selectedRaidDisks.length > 8 || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/.test(raidName)}>
               {creatingRaid ? "Создание массива..." : "Создать " + raidLevel.toUpperCase()}

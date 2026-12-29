@@ -412,7 +412,7 @@ def resolve_raid_device(array_name, sys_block=Path("/sys/block"), dev_root=Path(
         # Fall back to the ARRAY path when mdadm omits name=.
         path_name = fields[1].rsplit("/", 1)[-1]
         md_name = metadata.get("name", path_name).rsplit(":", 1)[-1]
-        md_uuid = metadata.get("UUID", "").replace(":", "").lower()
+        md_uuid = re.sub(r"[:-]", "", metadata.get("UUID", "")).lower()
         if md_name == array_name and md_uuid:
             candidates.append(md_uuid)
 
@@ -425,7 +425,7 @@ def resolve_raid_device(array_name, sys_block=Path("/sys/block"), dev_root=Path(
 
     for uuid_file in sys_block.glob("md*/md/uuid"):
         try:
-            actual_uuid = uuid_file.read_text(encoding="ascii").strip().replace(":", "").lower()
+            actual_uuid = re.sub(r"[:-]", "", uuid_file.read_text(encoding="ascii").strip()).lower()
         except OSError:
             continue
 

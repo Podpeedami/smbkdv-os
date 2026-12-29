@@ -377,6 +377,10 @@ export default function DiskPage() {
   const raidMemberPaths = new Set((inventory?.raid_arrays || []).flatMap((array) =>
     (array.members || []).map((member) => member.device)
   ));
+  const raidNameTaken = Boolean(raidName.trim()) &&
+    (inventory?.raid_arrays || []).some((array) =>
+      String(array.name || "").trim().toLowerCase() === raidName.trim().toLowerCase()
+    );
   const eligibleReplacementDisks = disks.filter((device) =>
     device.type === "disk" && !device.ro && !device.rm &&
     Boolean(device.serial) && Boolean(device["maj:min"]) &&
@@ -488,6 +492,10 @@ export default function DiskPage() {
   }, [eligibleReplacementDisks, load]);
 
   const createRaid = useCallback(async () => {
+    if (raidNameTaken) {
+      setError("Массив с именем «" + raidName + "» уже существует. Выберите другое имя или подключите существующий том ниже.");
+      return;
+    }
     const selected = eligibleRaidDisks.filter((device) =>
       selectedRaidDisks.includes(device.path || device.name)
     );
@@ -541,7 +549,7 @@ export default function DiskPage() {
     } finally {
       setCreatingRaid(false);
     }
-  }, [eligibleRaidDisks, selectedRaidDisks, raidLevel, raidName, load]);
+  }, [eligibleRaidDisks, selectedRaidDisks, raidLevel, raidName, raidNameTaken, load]);
 
   const partitionCount = disks.reduce(
     (total, disk) => total + (disk.children?.length || 0),
@@ -586,6 +594,7 @@ export default function DiskPage() {
               </label>
               <label>Имя массива
                 <input value={raidName} maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,23}" onChange={(event) => setRaidName(event.target.value)} />
+                {raidNameTaken && <small>Это имя уже занято. Выберите другое или подключите существующий том в списке ниже.</small>}
               </label>
             </div>
             <div className="raidDiskChoices">
@@ -601,7 +610,7 @@ export default function DiskPage() {
               })}
               {!eligibleRaidDisks.length && <span>Нет свободных дисков, подходящих для RAID.</span>}
             </div>
-            <button className="primary" onClick={createRaid} disabled={creatingRaid || selectedRaidDisks.length < 2 || selectedRaidDisks.length > 8 || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/.test(raidName)}>
+            <button className="primary" onClick={createRaid} disabled={creatingRaid || raidNameTaken || selectedRaidDisks.length < 2 || selectedRaidDisks.length > 8 || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/.test(raidName)}>
               {creatingRaid ? "Создание массива..." : "Создать " + raidLevel.toUpperCase()}
             </button>
           </>

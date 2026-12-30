@@ -602,6 +602,34 @@ class RaidManagementCommandTests(unittest.TestCase):
 
 
 
+class FstabFileWriteTests(unittest.TestCase):
+    def test_write_fstab_lines_uses_real_newline_bytes(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fstab = Path(tmp) / "fstab"
+            fstab.write_text(
+                "UUID=root / ext4 defaults 0 1\n",
+                encoding="utf-8",
+            )
+
+            with patch.object(agent, "FSTAB", fstab):
+                agent._write_fstab_lines([
+                    "# test comment",
+                    "UUID=root / ext4 defaults 0 1",
+                ])
+
+            actual = fstab.read_bytes()
+            expected = (
+                b"# test comment\n"
+                b"UUID=root / ext4 defaults 0 1\n"
+            )
+
+            self.assertEqual(actual, expected)
+            self.assertNotIn(b"\\n", actual)
+
+
 if __name__ == "__main__":
     unittest.main()
 

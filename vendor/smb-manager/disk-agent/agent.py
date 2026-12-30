@@ -660,7 +660,7 @@ def _write_fstab_lines(lines):
     temp = Path(temp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as output:
-            output.write("\\n".join(lines).rstrip("\\n") + "\\n")
+            output.write("\n".join(lines).rstrip("\n") + "\n")
             output.flush()
             os.fsync(output.fileno())
         os.chmod(temp, stat.S_IMODE(FSTAB.stat().st_mode))
@@ -1058,7 +1058,7 @@ def unmount_existing_disk(data):
     command([SYSTEMCTL, "stop", unit_name], timeout=60)
     if os.path.ismount(target):
         raise AgentError(409, "Filesystem is busy; it remains registered and mounted")
-    updated = "\\n".join(line for line in lines if line != entry) + "\\n"
+    updated = "\n".join(line for line in lines if line != entry) + "\n"
     fd, temp_name = tempfile.mkstemp(prefix=".fstab.unmount.", dir=str(FSTAB.parent))
     temp = Path(temp_name)
     try:
